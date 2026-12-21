@@ -1330,8 +1330,8 @@ model PieceReference {
   spareParts            SparePart[]
   reservations          PieceReservation[]
   proposals             PieceReferenceProposal[]
-  createdAt             DateTime                    @default(now())
-  updatedAt             DateTime                    @updatedAt
+  createdAt             DateTime?                   @default(now())
+  updatedAt             DateTime?                   @updatedAt
   createdById           String?
   updatedById           String?
   createdBy             User?                       @relation("PieceReferenceCreator", fields: [createdById], references: [id], onDelete: Restrict)
