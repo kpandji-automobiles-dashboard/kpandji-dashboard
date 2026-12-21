@@ -4,44 +4,93 @@ import { auth } from "@clerk/nextjs/server";
 import { Prisma, UserRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createModelPartListSchema } from "@/lib/model-part-list-validation";
-import { z } from "zod";
+import {
+  pieceReferenceSchema,
+  updatePieceReferenceSchema,
+} from "@/lib/piece-reference-validation";
+import { getActiveRoleUser } from "@/lib/require-active-role";
 
 type CreateResult =
   | { success: true; versionId: string; version: number }
   | { success: false; error: string };
 
-const referenceSchema = z.object({
-  partCode: z.string().trim().min(1).max(100),
-  name: z.string().trim().min(1).max(200),
-});
-
-export async function createPieceReference(input: unknown): Promise<
+export async function createPieceReference(
+  input: unknown,
+): Promise<
   | { success: true; reference: { id: string; partCode: string; name: string } }
   | { success: false; error: string }
 > {
   try {
-    const { userId: clerkId } = await auth();
-    if (!clerkId) return { success: false, error: "Vous devez être connecté." };
-    const user = await prisma.user.findUnique({
-      where: { clerkId },
-      select: { role: true, isActive: true },
-    });
-    if (!user?.isActive || user.role !== UserRole.CHEFUSINE) {
-      return { success: false, error: "Accès réservé au chef d'usine actif." };
+    const actor = await getActiveRoleUser([UserRole.DEVELOPPEUR]);
+
+    if (actor == null) {
+      console.error();
+      return { success: false, error: "Accès réservé aux développeurs actifs" };
     }
-    const parsed = referenceSchema.safeParse(input);
-    if (!parsed.success) return { success: false, error: "Code et nom de pièce requis." };
+
+    const parsed = pieceReferenceSchema.safeParse(input);
+    if (!parsed.success)
+      return { success: false, error: "Code et nom de pièce requis." };
+
     const reference = await prisma.pieceReference.create({
-      data: parsed.data,
+      data: { ...parsed.data, createdById: actor.id },
       select: { id: true, partCode: true, name: true },
     });
     return { success: true, reference };
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
       return { success: false, error: "Ce code de pièce existe déjà." };
     }
     console.error("createPieceReference:", error);
     return { success: false, error: "Impossible de créer la référence." };
+  }
+}
+
+export async function updatePieceReference(
+  input: unknown,
+): Promise<
+  | { success: true; reference: { id: string; partCode: string; name: string } }
+  | { success: false; error: string }
+> {
+  try {
+    const actor = await getActiveRoleUser([UserRole.DEVELOPPEUR]);
+
+    if (actor == null) {
+      console.error();
+      return { success: false, error: "Accès réservé aux développeurs actifs" };
+    }
+
+    const parsed = updatePieceReferenceSchema.safeParse(input);
+    if (!parsed.success)
+      return { success: false, error: "Code et nom de pièce requis." };
+
+    const reference = await prisma.pieceReference.update({
+      where: {
+        id: parsed.data.id,
+      },
+      data: {
+        partCode: parsed.data.partCode,
+        name: parsed.data.name,
+        updatedById: actor.id,
+      },
+      select: { id: true, partCode: true, name: true },
+    });
+    return { success: true, reference };
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError) {
+      if (error.code === "P2002") {
+        return { success: false, error: "Ce code de pièce existe déjà." };
+      }
+      if (error.code === "P2025") {
+        return { success: false, error: "Cette référence est introuvable." };
+      }
+    }
+    
+    console.error("updatePieceReference:", error);
+    return { success: false, error: "Impossible de modifier la référence." };
   }
 }
 
@@ -52,7 +101,9 @@ function isVersionConflict(error: unknown): boolean {
   );
 }
 
-export async function createModelPartList(input: unknown): Promise<CreateResult> {
+export async function createModelPartList(
+  input: unknown,
+): Promise<CreateResult> {
   try {
     const { userId: clerkId } = await auth();
     if (!clerkId) {
@@ -69,20 +120,32 @@ export async function createModelPartList(input: unknown): Promise<CreateResult>
 
     const parsed = createModelPartListSchema.safeParse(input);
     if (!parsed.success) {
-      return { success: false, error: parsed.error.issues[0]?.message ?? "Données invalides." };
+      return {
+        success: false,
+        error: parsed.error.issues[0]?.message ?? "Données invalides.",
+      };
     }
 
     const { voitureModelId, lines } = parsed.data;
     const pieceIds = lines.map((line) => line.pieceReferenceId);
     const [model, pieces] = await Promise.all([
-      prisma.voitureModel.findUnique({ where: { id: voitureModelId }, select: { id: true } }),
-      prisma.pieceReference.findMany({ where: { id: { in: pieceIds } }, select: { id: true } }),
+      prisma.voitureModel.findUnique({
+        where: { id: voitureModelId },
+        select: { id: true },
+      }),
+      prisma.pieceReference.findMany({
+        where: { id: { in: pieceIds } },
+        select: { id: true },
+      }),
     ]);
     if (!model) {
       return { success: false, error: "Modèle de véhicule introuvable." };
     }
     if (pieces.length !== pieceIds.length) {
-      return { success: false, error: "Une ou plusieurs références de pièces sont introuvables." };
+      return {
+        success: false,
+        error: "Une ou plusieurs références de pièces sont introuvables.",
+      };
     }
 
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -111,11 +174,18 @@ export async function createModelPartList(input: unknown): Promise<CreateResult>
           },
           { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
         );
-        return { success: true, versionId: created.id, version: created.version };
+        return {
+          success: true,
+          versionId: created.id,
+          version: created.version,
+        };
       } catch (error) {
         if (!isVersionConflict(error)) throw error;
         if (attempt === 2) {
-          return { success: false, error: "Création simultanée détectée. Réessayez." };
+          return {
+            success: false,
+            error: "Création simultanée détectée. Réessayez.",
+          };
         }
       }
     }

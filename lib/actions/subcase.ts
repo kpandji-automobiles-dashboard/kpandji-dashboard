@@ -474,7 +474,24 @@ export async function addSparePartToSubcase(
     return { success: false, error: "Failed to add spare part" };
   }
 }
+async function findPieceReferenceId(
+  partCode : string,
+): Promise<string|null>{
 
+  const normalizeCode = partCode.trim().toUpperCase()
+
+  const references = await prisma.pieceReference.findMany({
+    select: {
+      id : true,
+      partCode: true,
+    }
+  })
+
+  const filter = pieceReferenceSchema.filter(
+    (pieceReference)
+  )
+
+}
 // ... existing code ...
 
 export async function updateSparePart(

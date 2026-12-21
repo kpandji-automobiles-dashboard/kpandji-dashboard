@@ -1,6 +1,6 @@
-import React from 'react'
-import { getConteneursTransiteNonRenseigne } from '@/lib/actions/conteneur'
-import ConteneursRenseignerClient from './ConteneursRenseignerClient'
+import React from "react";
+import { getConteneursTransiteNonRenseigne } from "@/lib/actions/conteneur";
+import ConteneursRenseignerClient from "./ConteneursRenseignerClient";
 
 type CommandeType = {
   id: string;
@@ -42,13 +42,12 @@ type ConteneurType = {
 };
 
 export default async function ConteneursRenseignerPage() {
-  const result = await getConteneursTransiteNonRenseigne()
-  
-  const conteneurs: ConteneurType[] = result.success && Array.isArray(result.data) 
-    ? (result.data as unknown as ConteneurType[])
-    : []
+  const result = await getConteneursTransiteNonRenseigne();
 
-  return (
-    <ConteneursRenseignerClient conteneurs={conteneurs} />
-  )
+  const conteneurs: ConteneurType[] =
+    result.success && Array.isArray(result.data)
+      ? (result.data as unknown as ConteneurType[])
+      : [];
+
+  return <ConteneursRenseignerClient conteneurs={conteneurs} />;
 }
