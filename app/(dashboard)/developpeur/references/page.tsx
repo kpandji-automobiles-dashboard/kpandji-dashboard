@@ -19,11 +19,18 @@ export default async function ReferencesPage() {
       id: true,
       partCode: true,
       name: true,
+      _count: { select: {
+        spareParts: true, partListLines: true, reservations: true,
+        partListProposalLines: true, proposals: true,
+      } },
     },
     orderBy: {
       partCode: "asc",
     },
   });
 
-  return <ReferencesClient initialReferences={references} />;
+  return <ReferencesClient initialReferences={references.map(({ _count, ...reference }) => ({
+    ...reference,
+    used: Object.values(_count).some((count) => count > 0),
+  }))} />;
 }

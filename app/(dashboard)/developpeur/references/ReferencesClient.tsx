@@ -12,6 +12,7 @@ type Reference = {
   id: string;
   partCode: string;
   name: string;
+  used: boolean;
 };
 
 export default function ReferencesClient({
@@ -25,6 +26,7 @@ export default function ReferencesClient({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [partCode, setPartCode] = useState("");
   const [name, setName] = useState("");
+  const [codeLocked, setCodeLocked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -32,6 +34,7 @@ export default function ReferencesClient({
     setEditingId(reference.id);
     setPartCode(reference.partCode);
     setName(reference.name);
+    setCodeLocked(reference.used);
     setMessage("");
   }
 
@@ -39,6 +42,7 @@ export default function ReferencesClient({
     setEditingId(null);
     setPartCode("");
     setName("");
+    setCodeLocked(false);
   }
 
   async function submitReference(event: FormEvent<HTMLFormElement>) {
@@ -122,11 +126,12 @@ export default function ReferencesClient({
               onChange={(event) => setPartCode(event.target.value)}
               required
               maxLength={100}
-              disabled={busy}
+              disabled={busy || codeLocked}
               placeholder="REF-001"
               className="rounded-md border border-slate-300 px-3 py-2"
             />
           </label>
+          {editingId && codeLocked && <p className="text-sm text-slate-600">Code utilisé : seul le nom peut être modifié.</p>}
 
           <label className="grid min-w-60 flex-1 gap-1 text-sm">
             Nom de la pièce

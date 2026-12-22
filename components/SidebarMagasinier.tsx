@@ -55,6 +55,13 @@ const navItems = [
     category: "inventory",
   },
   {
+    id: 15,
+    icon: <Package className="w-5 h-5" />,
+    label: "Listes de pièces",
+    href: "/magasinier/listes-pieces",
+    category: "inventory",
+  },
+  {
     id: 4,
     icon: <Package className="w-5 h-5" />,
     label: "Rangeons Pièces",

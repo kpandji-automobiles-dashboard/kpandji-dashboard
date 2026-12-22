@@ -22,23 +22,46 @@ export const modelPartListProposalTargetSchema = z.object({
     baseVersionId: z.string().trim().min(1).nullable(),
     lines : z.array( modelPartListProposalLineSchema).min(1)
 }).superRefine((data, ctx)=>{
-    const referenceIds = pieceReferenceId.map((data) => data.lines)
+    const referenceIds = data.lines.map((line) => line.pieceReferenceId)
 
-    const uniqueReferenceIds = new Set<String>();
+    const uniqueReferenceIds = new Set(referenceIds);
 
-    if( referenceIds !== uniqueReferenceIds){
+    if( referenceIds.length !== uniqueReferenceIds.size){
         ctx.addIssue({
             code:"custom",
             path: ["lines"],
-            message: "Ils n'ont pas la même taille"
+            message: "Une même référence ne peut pas apparaître plusieurs fois pour un même modèle."
         })
     }
 })
 
 export const submitModelPartListProposalSchema = z.object({
-    targets: modelPartListProposalTargetSchema
+    targets: z.array(modelPartListProposalTargetSchema).min(1),
 }).superRefine((data, ctx) => {
 
-    const referencesVoitureModelId = new Set(voitureModelId)
+    const referenceVoitureModelId = data.targets.map((target => target.voitureModelId))
+
+    const uniqueVoitureModelId = new Set(referenceVoitureModelId);
+
+    if (referenceVoitureModelId.length !== uniqueVoitureModelId.size){
+        ctx.addIssue({
+            code:"custom",
+            path: ["targets"],
+            message: "Un même modèle ne peut pas être ciblé plusieurs fois dans une proposition."
+        })
+    }
 
 })
+
+export const acceptModelPartListProposalSchema = z.object({
+    proposalId: z.string().trim().min(1)
+})
+
+export const rejectModelPartListProposalSchema = acceptModelPartListProposalSchema.extend({
+    proposalId: z.string().trim().min(1),
+    rejectionReason: z.string().trim().min(1),
+})
+
+export type SubmitModelPartListProposalInput = z.infer<typeof submitModelPartListProposalSchema>;
+export type AcceptModelPartListProposalInput = z.infer<typeof acceptModelPartListProposalSchema>;
+export type RejectModelPartListProposalInput = z.infer<typeof rejectModelPartListProposalSchema>;

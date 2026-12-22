@@ -12,7 +12,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import PieceReferenceProposalForm from "@/components/PieceReferenceProposalForm";
-import { getPendingPieceReferenceCodes } from "@/lib/actions/piece-reference-proposal";
+import ReferenceAssociationControl, { type AssociationReference } from "@/components/ReferenceAssociationControl";
+import { getReferenceAssociationContext } from "@/lib/actions/associate-spare-parts";
 import {
   Loader2,
   Package,
@@ -81,6 +82,7 @@ export default function SubcaseVerificationPage() {
     Record<string, number>
   >({});
   const [pendingCodes, setPendingCodes] = useState<string[]>([]);
+  const [officialReferences, setOfficialReferences] = useState<AssociationReference[]>([]);
 
   const [referenceStatusAvailable, setReferenceStatusAvailable] =
     useState(false);
@@ -99,11 +101,12 @@ export default function SubcaseVerificationPage() {
 
       const [result, pendingResult] = await Promise.all([
         getSubcase(subcaseId),
-        getPendingPieceReferenceCodes(),
+        getReferenceAssociationContext(),
       ]);
 
       if (pendingResult.success) {
-        setPendingCodes(pendingResult.codes);
+        setPendingCodes(pendingResult.pendingCodes);
+        setOfficialReferences(pendingResult.references);
         setReferenceStatusAvailable(true);
       } else {
         toast.error(pendingResult.error);
@@ -839,27 +842,22 @@ export default function SubcaseVerificationPage() {
                                 className="text-center"
                                 onClick={(event) => event.stopPropagation()}
                               >
-                                {sparePart.pieceReferenceId ? (
-                                  <Badge className="bg-green-600 text-white">
-                                    Référencée
-                                  </Badge>
-                                ) : !referenceStatusAvailable ? (
-                                  <span className="text-sm text-slate-500">
-                                    Statut indisponible
-                                  </span>
-                                ) : isPendingReference ? (
-                                  <Badge className="bg-amber-500 text-white">
-                                    En attente
-                                  </Badge>
+                                {sparePart.pieceReferenceId || !referenceStatusAvailable || isPendingReference ||
+                                officialReferences.some((reference) => reference.partCode.trim().toUpperCase() === sparePart.partCode.trim().toUpperCase()) ? (
+                                  <ReferenceAssociationControl
+                                    sparePartId={sparePart.id}
+                                    partCode={sparePart.partCode}
+                                    pieceReferenceId={sparePart.pieceReferenceId}
+                                    references={officialReferences}
+                                    pendingCodes={pendingCodes}
+                                    available={referenceStatusAvailable}
+                                    onAssociated={() => void fetchSubcase()}
+                                  />
                                 ) : (
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
+                                  <Button type="button" size="sm" variant="outline"
                                     disabled={proposalPart !== null}
-                                    onClick={() => setProposalPart(sparePart)}
-                                  >
-                                    Proposer
+                                    onClick={() => setProposalPart(sparePart)}>
+                                    Proposer une référence
                                   </Button>
                                 )}
                               </TableCell>

@@ -1,11 +1,18 @@
 import React from 'react'
 import { prisma } from '@/lib/prisma'
 import StockDisponibleSparePartsClient from '@/components/StockDisponibleSparePartsClient'
+import UnassociatedStoredParts from '@/components/UnassociatedStoredParts'
+import { getReferenceAssociationContext } from '@/lib/actions/associate-spare-parts'
+import { getActiveRoleUser } from '@/lib/require-active-role'
+import { UserRole } from '@prisma/client'
+import { notFound } from 'next/navigation'
 
 
 export const dynamic = 'force-dynamic'
 
 const page = async () => {
+  if (!(await getActiveRoleUser([UserRole.MAGASINIER]))) notFound()
+  const associationContext = await getReferenceAssociationContext()
   // Fetch all spare parts in storage (etapeSparePart: 'RANGE')
   const sparePartsInStorage = await prisma.sparePart.findMany({
     where: {
@@ -42,6 +49,14 @@ const page = async () => {
 
   return (
     <div>
+      <UnassociatedStoredParts
+        parts={sparePartsInStorage.filter((part) => !part.pieceReferenceId).map((part) => ({
+          id: part.id, partCode: part.partCode, partName: part.partName, quantity: part.quantity,
+        }))}
+        references={associationContext.success ? associationContext.references : []}
+        pendingCodes={associationContext.success ? associationContext.pendingCodes : []}
+        available={associationContext.success}
+      />
       <StockDisponibleSparePartsClient spareParts={serializedSpareParts} />
     </div>
   )

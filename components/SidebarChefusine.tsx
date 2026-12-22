@@ -61,6 +61,13 @@ const navItems = [
     category: "inventory",
   },
   {
+    id: 17,
+    icon: <FileText className="w-5 h-5" />,
+    label: "Mes propositions de compositions",
+    href: "/chefusine/propositions-compositions",
+    category: "inventory",
+  },
+  {
     id: 16,
     icon: <Package className="w-5 h-5" />,
     label: "Référentiel des pièces",

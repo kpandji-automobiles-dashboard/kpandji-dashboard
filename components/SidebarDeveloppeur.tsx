@@ -23,6 +23,18 @@ const navItems = [
     label: "Propositions de références",
     href: "/developpeur/propositions-references",
   },
+  {
+    id: 3,
+    icon: <Package className="w-5 h-5" />,
+    label: "Listes de pièces",
+    href: "/developpeur/listes-pieces",
+  },
+  {
+    id: 4,
+    icon: <ClipboardCheck className="w-5 h-5" />,
+    label: "Propositions de compositions",
+    href: "/developpeur/propositions-compositions",
+  },
 ];
 
 export default function SidebarDeveloppeur({
