@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { FolderOpen, Search } from "lucide-react";
+import { toast } from "sonner";
+import { envoyerCommandeDossier } from "@/lib/actions/dossier-clientele";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
   NIVEAUX_DOSSIER,
@@ -231,38 +233,87 @@ function EvolutionChart({ dossiers }: { dossiers: DossierResponsableCard[] }) {
   );
 }
 
+function Detail({ label, value }: { label: string; value: string | null }) {
+  return (
+    <p className="truncate">
+      <span className="font-semibold">{label}</span> {value || "—"}
+    </p>
+  );
+}
+
 function FolderCard({ dossier }: { dossier: DossierResponsableCard }) {
   const theme = THEMES[dossier.niveau];
+  const [sent, setSent] = useState(dossier.commandeEnvoyee);
+  const [sending, setSending] = useState(false);
+
+  async function envoyer() {
+    if (sent || sending) return;
+    setSending(true);
+    try {
+      const result = await envoyerCommandeDossier(dossier.id);
+      if (!result.success) {
+        toast.error(result.error);
+        return;
+      }
+      setSent(true);
+      toast.success("Commande envoyée");
+    } catch {
+      toast.error("Impossible d'envoyer la commande");
+    } finally {
+      setSending(false);
+    }
+  }
+
   return (
-    <Link
-      href={`/responsablecommercial/dossier-clientele/${dossier.id}`}
-      className="group block rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-    >
-      <article className="relative pt-8">
-        <div className={`absolute left-3 top-0 z-10 flex h-9 max-w-[78%] items-center gap-2 rounded-t-xl border border-b-0 px-3 text-xs font-bold shadow-sm ${theme.tab}`}>
-          <span className="tabular-nums tracking-wider">{dossier.numero}</span>
-          <span className="truncate uppercase">{dossier.nomCourt}</span>
-        </div>
-        <div className={`absolute left-6 right-6 top-3 h-8 rounded-t-lg ${theme.fold}`} />
-        <div className={`relative overflow-hidden rounded-2xl rounded-tl-md border shadow-md transition duration-200 group-hover:-translate-y-1 group-hover:shadow-xl ${theme.sheet}`}>
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-4 bg-gradient-to-b from-black/10 to-transparent" />
-          <div className="min-h-[148px] px-4 pb-2 pt-7">
-            <p className={`text-[11px] font-semibold uppercase tracking-[0.16em] ${theme.muted}`}>{LABEL[dossier.niveau]}</p>
-            <h3 className={`mt-1 line-clamp-2 text-lg font-bold leading-tight ${theme.ink}`}>{dossier.prospectNom}</h3>
-            <p className={`mt-2 text-xs ${theme.muted}`}>
-              {dossier.prospectType === "ENTREPRISE" ? "Entreprise" : "Particulier"} · {formatDate(dossier.createdAt)}
-            </p>
+    <article className="group relative pt-8">
+      <div className={`absolute left-3 top-0 z-10 flex h-9 max-w-[78%] items-center gap-2 rounded-t-xl border border-b-0 px-3 text-xs font-bold shadow-sm ${theme.tab}`}>
+        <span className="tabular-nums tracking-wider">{dossier.numero}</span>
+        <span className="truncate uppercase">{dossier.nomCourt}</span>
+      </div>
+      <div className={`absolute left-6 right-6 top-3 h-8 rounded-t-lg ${theme.fold}`} />
+      <div className={`relative overflow-hidden rounded-2xl rounded-tl-md border shadow-md transition duration-200 group-hover:-translate-y-1 group-hover:shadow-xl ${theme.sheet}`}>
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-4 bg-gradient-to-b from-black/10 to-transparent" />
+        <div className="min-h-[148px] px-4 pb-2 pt-7">
+          <p className={`text-[11px] font-semibold uppercase tracking-[0.16em] ${theme.muted}`}>{LABEL[dossier.niveau]}</p>
+          <h3 className={`mt-1 line-clamp-2 text-lg font-bold leading-tight ${theme.ink}`}>{dossier.prospectNom}</h3>
+          <p className={`mt-2 text-xs ${theme.muted}`}>
+            {dossier.prospectType === "ENTREPRISE" ? "Entreprise" : "Particulier"} · {formatDate(dossier.createdAt)}
+          </p>
+          <div className={`mt-3 space-y-1 text-xs ${theme.ink}`}>
+            <Detail label="Modèle" value={dossier.modele} />
+            <Detail label="Couleur" value={dossier.couleur} />
+            <Detail label="Transmission" value={dossier.transmission} />
+            <Detail label="Commercial" value={dossier.commercialNom} />
           </div>
-          <div className={`mx-3 mb-3 flex items-center justify-between rounded-lg border bg-white/80 px-3 py-2 text-xs font-medium ${theme.chip}`}>
+        </div>
+        <div className="mx-3 mb-3 space-y-2">
+          {sent ? (
+            <p className="rounded-lg bg-emerald-700 px-3 py-2 text-center text-xs font-semibold text-white">
+              Commande déjà envoyé
+            </p>
+          ) : dossier.premierPaiement ? (
+            <button
+              type="button"
+              onClick={() => void envoyer()}
+              disabled={sending}
+              className="w-full rounded-lg bg-black px-3 py-2 text-xs font-semibold text-white hover:bg-gray-800 disabled:opacity-60"
+            >
+              {sending ? "Envoi..." : "Faire une commande"}
+            </button>
+          ) : null}
+          <Link
+            href={`/responsablecommercial/dossier-clientele/${dossier.id}`}
+            className={`flex items-center justify-between rounded-lg border bg-white/80 px-3 py-2 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${theme.chip}`}
+          >
             <span className="inline-flex items-center gap-1.5">
               <FolderOpen className="h-3.5 w-3.5" />
               Ouvrir
             </span>
             <span className="tabular-nums">{dossier.numero}</span>
-          </div>
+          </Link>
         </div>
-      </article>
-    </Link>
+      </div>
+    </article>
   );
 }
 
@@ -281,8 +332,8 @@ export default function DossiersResponsableView({ dossiers }: { dossiers: Dossie
     const filtered = dossiers.filter((dossier) => {
       if (niveau !== "tous" && dossier.niveau !== niveau) return false;
       if (!q) return true;
-      return [dossier.numero, dossier.nomCourt, dossier.prospectNom, dossier.commercialNom, LABEL[dossier.niveau]]
-        .some((value) => value.toLowerCase().includes(q));
+      return [dossier.numero, dossier.nomCourt, dossier.prospectNom, dossier.commercialNom, dossier.modele, dossier.couleur, dossier.transmission, LABEL[dossier.niveau]]
+        .some((value) => value?.toLowerCase().includes(q));
     });
 
     const groups = new Map<string, { id: string; nom: string; dossiers: DossierResponsableCard[] }>();

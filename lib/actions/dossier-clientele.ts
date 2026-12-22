@@ -868,6 +868,26 @@ export async function getDossierFiche(id: string): Promise<DossierFiche | null> 
   };
 }
 
+function libelleTransmission(value: string | null | undefined) {
+  if (!value?.trim()) return null;
+  const text = value.trim().toUpperCase();
+  if (text.includes("AUTO")) return "Automatique";
+  if (text.includes("MANUEL")) return "Manuel";
+  return value.trim();
+}
+
+function enumTransmission(value: string | null | undefined): "AUTOMATIQUE" | "MANUEL" {
+  return (value ?? "").toUpperCase().includes("AUTO") ? "AUTOMATIQUE" : "MANUEL";
+}
+
+function enumMotorisation(value: string | null | undefined): "ELECTRIQUE" | "ESSENCE" | "DIESEL" | "HYBRIDE" {
+  const text = (value ?? "").toUpperCase();
+  if (text.includes("ELEC")) return "ELECTRIQUE";
+  if (text.includes("DIESEL")) return "DIESEL";
+  if (text.includes("HYBR")) return "HYBRIDE";
+  return "ESSENCE";
+}
+
 function prospectKey(type: string, id: string) {
   return `${type}:${id}`;
 }
@@ -940,9 +960,19 @@ export async function getDossiersPourResponsable(): Promise<DossierResponsableCa
             clientId: true,
             clientEntrepriseId: true,
             status_facture: true,
-            BonDeCommande: { select: { status_bon_de_commande: true } },
+            BonDeCommande: { select: { status_bon_de_commande: true, contenu: true } },
             BonPourAccord: { select: { status_bon_pour_accord: true } },
             LettreCommande: { select: { id: true } },
+            FactureLigne: {
+              take: 1,
+              select: {
+                couleur: true,
+                transmission: true,
+                motorisation: true,
+                voitureModelId: true,
+                VoitureModel: { select: { model: true } },
+              },
+            },
             Paiement: {
               select: {
                 status_paiement: true,
@@ -959,6 +989,9 @@ export async function getDossiersPourResponsable(): Promise<DossierResponsableCa
             clientId: true,
             clientEntrepriseId: true,
             montageId: true,
+            couleur: true,
+            transmission: true,
+            VoitureModel: { select: { model: true } },
             Montage_Montage_commandeIdToCommande: { select: { id: true }, take: 1 },
           },
         })
@@ -987,6 +1020,20 @@ export async function getDossiersPourResponsable(): Promise<DossierResponsableCa
     return created;
   };
 
+  const premierPaiement = new Set<string>();
+  const vehicules = new Map<string, { modele: string | null; couleur: string | null; transmission: string | null }>();
+  const retenirVehicule = (
+    key: string,
+    info: { modele: string | null; couleur: string | null; transmission: string | null },
+  ) => {
+    const current = vehicules.get(key);
+    vehicules.set(key, {
+      modele: info.modele || current?.modele || null,
+      couleur: info.couleur || current?.couleur || null,
+      transmission: info.transmission || current?.transmission || null,
+    });
+  };
+
   for (const facture of factures) {
     const keys = [
       facture.clientId ? prospectKey("CLIENT", facture.clientId) : null,
@@ -1011,8 +1058,28 @@ export async function getDossiersPourResponsable(): Promise<DossierResponsableCa
         const ordre = prefix === "AC1" ? 1 : 2;
         const paye = prefix === "AC1" || paiement.status_paiement === "PAYE";
         compte.paiements.push({ ordre, paye });
+        if (paye && ordre === 1) {
+          for (const paiementKey of keys) premierPaiement.add(paiementKey);
+        }
         if (paye) compte.paye = true;
       }
+    }
+  }
+
+  for (const facture of factures) {
+    const keys = [
+      facture.clientId ? prospectKey("CLIENT", facture.clientId) : null,
+      facture.clientEntrepriseId ? prospectKey("ENTREPRISE", facture.clientEntrepriseId) : null,
+    ].filter((key): key is string => Boolean(key));
+    const ligne = facture.FactureLigne[0];
+    const bon = parseBonCommandeContenu(facture.BonDeCommande?.contenu);
+    const info = {
+      modele: ligne?.VoitureModel.model || bon?.modele || null,
+      couleur: ligne?.couleur || bon?.couleur || null,
+      transmission: libelleTransmission(ligne?.transmission),
+    };
+    for (const key of keys) {
+      if (info.modele || info.couleur || info.transmission) retenirVehicule(key, info);
     }
   }
 
@@ -1025,10 +1092,16 @@ export async function getDossiersPourResponsable(): Promise<DossierResponsableCa
       commande.clientEntrepriseId ? prospectKey("ENTREPRISE", commande.clientEntrepriseId) : null,
     ].filter((key): key is string => Boolean(key));
     const montage = Boolean(commande.montageId) || commande.Montage_Montage_commandeIdToCommande.length > 0;
+    const info = {
+      modele: commande.VoitureModel?.model ?? null,
+      couleur: commande.couleur || null,
+      transmission: libelleTransmission(commande.transmission),
+    };
     for (const key of keys) {
       avecCommande.add(key);
       avecLivraison.add(key);
       if (montage) avecMontage.add(key);
+      retenirVehicule(key, info);
     }
   }
 
@@ -1038,6 +1111,7 @@ export async function getDossiersPourResponsable(): Promise<DossierResponsableCa
     const acompte = compte?.paiements.some((paiement) => paiement.ordre === 1) ?? false;
     const versementsEnAttente = compte?.paiements.some((paiement) => paiement.ordre > 1 && !paiement.paye) ?? false;
     const nom = `${row.User.firstName} ${row.User.lastName}`.trim();
+    const vehicule = vehicules.get(key);
     return {
       id: row.id,
       numero: row.numero,
@@ -1047,6 +1121,11 @@ export async function getDossiersPourResponsable(): Promise<DossierResponsableCa
       createdAt: row.createdAt.toISOString(),
       commercialId: row.User.id,
       commercialNom: nom || "Commercial",
+      modele: vehicule?.modele ?? null,
+      couleur: vehicule?.couleur ?? null,
+      transmission: vehicule?.transmission ?? null,
+      premierPaiement: premierPaiement.has(key),
+      commandeEnvoyee: avecCommande.has(key),
       niveau: niveauAtteint({
         visite: avecVisite.has(key) || avecEchange.has(key),
         proforma: compte?.proforma ?? false,
@@ -1058,5 +1137,183 @@ export async function getDossiersPourResponsable(): Promise<DossierResponsableCa
         livraison: avecLivraison.has(key),
       }),
     };
+  });
+}
+
+export async function envoyerCommandeDossier(dossierId: string) {
+  if (!(await viewerIsResponsable())) {
+    return { success: false as const, error: "Seul le responsable commercial peut envoyer une commande" };
+  }
+
+  const dossier = await prisma.dossierClientele.findUnique({ where: { id: dossierId } });
+  if (!dossier) return { success: false as const, error: "Dossier introuvable" };
+
+  const owner =
+    dossier.prospectType === "ENTREPRISE"
+      ? { clientEntrepriseId: dossier.prospectId }
+      : { clientId: dossier.prospectId };
+
+  const [existante, factures] = await Promise.all([
+    prisma.commande.findFirst({ where: owner, select: { id: true } }),
+    prisma.facture.findMany({
+      where: owner,
+      orderBy: { updatedAt: "desc" },
+      include: {
+        FactureLigne: {
+          take: 1,
+          include: { VoitureModel: { select: { id: true, model: true } } },
+        },
+        BonDeCommande: { select: { contenu: true } },
+        Paiement: { include: { NumeroEntreeCaisse: { select: { prefix_numero: true } } } },
+      },
+    }),
+  ]);
+
+  if (existante) return { success: true as const, alreadySent: true };
+
+  const facture = factures.find((item) =>
+    item.Paiement.some((paiement) => paiement.NumeroEntreeCaisse?.prefix_numero === "AC1"),
+  );
+  if (!facture) {
+    return { success: false as const, error: "Le premier paiement de ce client n'est pas encore enregistré" };
+  }
+
+  const ligne = facture.FactureLigne[0];
+  const bon = parseBonCommandeContenu(facture.BonDeCommande?.contenu);
+  const couleur = (ligne?.couleur || bon?.couleur || "Non précisée").trim();
+  const livraison = bon?.dateLivraison ? new Date(bon.dateLivraison) : null;
+  const dateLivraison =
+    livraison && !Number.isNaN(livraison.getTime()) ? livraison : new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
+
+  await prisma.commande.create({
+    data: {
+      id: crypto.randomUUID(),
+      nbr_portes: "5",
+      transmission: enumTransmission(ligne?.transmission),
+      etapeCommande: "PROPOSITION",
+      motorisation: enumMotorisation(ligne?.motorisation || bon?.motorisation),
+      couleur,
+      date_livraison: dateLivraison,
+      updatedAt: new Date(),
+      factureId: facture.id,
+      prix_unitaire: Number(String(ligne?.prix_unitaire ?? facture.prix_unitaire)),
+      ...(ligne?.voitureModelId ? { voitureModelId: ligne.voitureModelId } : {}),
+      ...owner,
+    },
+  });
+
+  revalidatePath("/responsablecommercial/dossier-clientele");
+  revalidatePath("/commercial/dossier-clientele");
+  revalidatePath("/manager/commandes");
+  return { success: true as const, alreadySent: false };
+}
+
+export type DossierCommandeAEffectuer = {
+  id: string;
+  numero: string;
+  prospectNom: string;
+  prospectType: "CLIENT" | "ENTREPRISE";
+  commercialNom: string;
+  modele: string | null;
+  couleur: string | null;
+  transmission: string | null;
+  paiements: number;
+  statut: "Commande à effectuer";
+};
+
+export async function getDossiersCommandeAEffectuer(): Promise<DossierCommandeAEffectuer[]> {
+  const { userId } = await auth();
+  if (!userId) return [];
+  const viewer = await prisma.user.findUnique({ where: { clerkId: userId }, select: { role: true } });
+  if (!viewer || !["MANAGER", "ADMIN", "RESPONSABLE_COMMERCIAL"].includes(viewer.role)) return [];
+
+  const dossiers = await prisma.dossierClientele.findMany({
+    orderBy: { createdAt: "desc" },
+    include: { User: { select: { firstName: true, lastName: true } } },
+  });
+  if (dossiers.length === 0) return [];
+
+  const clientIds = dossiers.filter((row) => row.prospectType === "CLIENT").map((row) => row.prospectId);
+  const entrepriseIds = dossiers.filter((row) => row.prospectType === "ENTREPRISE").map((row) => row.prospectId);
+  const owner = ownerFilter(clientIds, entrepriseIds);
+  if (!owner) return [];
+
+  const [factures, commandesExistantes] = await Promise.all([
+    prisma.facture.findMany({
+      where: owner,
+      select: {
+        clientId: true,
+        clientEntrepriseId: true,
+        FactureLigne: {
+          take: 1,
+          select: {
+            couleur: true,
+            transmission: true,
+            VoitureModel: { select: { model: true } },
+          },
+        },
+        BonDeCommande: { select: { contenu: true } },
+        Paiement: {
+          select: {
+            status_paiement: true,
+            NumeroEntreeCaisse: { select: { prefix_numero: true } },
+          },
+        },
+      },
+    }),
+    prisma.commande.findMany({
+      where: owner,
+      select: { clientId: true, clientEntrepriseId: true },
+    }),
+  ]);
+
+  const avecCommande = new Set<string>();
+  for (const commande of commandesExistantes) {
+    if (commande.clientId) avecCommande.add(prospectKey("CLIENT", commande.clientId));
+    if (commande.clientEntrepriseId) avecCommande.add(prospectKey("ENTREPRISE", commande.clientEntrepriseId));
+  }
+
+  const comptes = new Map<string, { paiements: number; modele: string | null; couleur: string | null; transmission: string | null }>();
+  for (const facture of factures) {
+    const payes = facture.Paiement.filter((paiement) => {
+      if (paiement.status_paiement === "ANNULE") return false;
+      const prefix = paiement.NumeroEntreeCaisse?.prefix_numero ?? "";
+      return prefix === "AC1" || paiement.status_paiement === "PAYE";
+    }).length;
+    if (payes === 0) continue;
+    const ligne = facture.FactureLigne[0];
+    const bon = parseBonCommandeContenu(facture.BonDeCommande?.contenu);
+    const keys = [
+      facture.clientId ? prospectKey("CLIENT", facture.clientId) : null,
+      facture.clientEntrepriseId ? prospectKey("ENTREPRISE", facture.clientEntrepriseId) : null,
+    ].filter((key): key is string => Boolean(key));
+    for (const key of keys) {
+      const current = comptes.get(key);
+      comptes.set(key, {
+        paiements: (current?.paiements ?? 0) + payes,
+        modele: ligne?.VoitureModel.model || bon?.modele || current?.modele || null,
+        couleur: ligne?.couleur || bon?.couleur || current?.couleur || null,
+        transmission: libelleTransmission(ligne?.transmission) || current?.transmission || null,
+      });
+    }
+  }
+
+  return dossiers.flatMap((row) => {
+    const key = prospectKey(row.prospectType, row.prospectId);
+    const compte = comptes.get(key);
+    if (!compte || compte.paiements < 1 || avecCommande.has(key)) return [];
+    const nom = `${row.User.firstName} ${row.User.lastName}`.trim();
+    return [{
+      id: row.id,
+      numero: row.numero,
+      prospectNom: row.prospectNom,
+      prospectType: row.prospectType === "ENTREPRISE" ? "ENTREPRISE" : "CLIENT",
+      commercialNom: nom || "Commercial",
+      modele: compte.modele,
+      couleur: compte.couleur,
+      transmission: compte.transmission,
+      paiements: compte.paiements,
+      statut: "Commande à effectuer" as const,
+    }];
   });
 }

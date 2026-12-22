@@ -22,4 +22,9 @@ export type DossierResponsableCard = {
   commercialId: string;
   commercialNom: string;
   niveau: NiveauDossierId;
+  modele: string | null;
+  couleur: string | null;
+  transmission: string | null;
+  premierPaiement: boolean;
+  commandeEnvoyee: boolean;
 };

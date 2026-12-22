@@ -1,5 +1,6 @@
 "use server";
 
+import { auth } from "@clerk/nextjs/server";
 import { prisma } from "../prisma";
 import { revalidatePath } from "next/cache";
 
@@ -117,6 +118,177 @@ export async function createCommande(data: {
         : "Erreur lors de la création de la commande";
     return { success: false, error: errorMessage };
   }
+}
+
+export async function creerCommandeInstitutionnelle(input: {
+  institution: string;
+  telephone?: string;
+  voitureModelId: string;
+  couleur: string;
+  motorisation: "ELECTRIQUE" | "ESSENCE" | "DIESEL" | "HYBRIDE";
+  transmission: "AUTOMATIQUE" | "MANUEL";
+  nbr_portes: string;
+  quantite: number;
+  date_livraison: string;
+}) {
+  try {
+    const { userId: clerkId } = await auth();
+    if (!clerkId) return { success: false as const, error: "Non autorisé" };
+    const user = await prisma.user.findUnique({ where: { clerkId }, select: { id: true, role: true } });
+    if (!user || !["MANAGER", "ADMIN"].includes(user.role)) {
+      return { success: false as const, error: "Seul le manager peut créer cette commande" };
+    }
+
+    const institution = input.institution.trim();
+    const couleur = input.couleur.trim();
+    const quantite = Math.floor(Number(input.quantite));
+    const date = new Date(input.date_livraison);
+    if (!institution) return { success: false as const, error: "Indiquez l'institution" };
+    if (!input.voitureModelId || !couleur) return { success: false as const, error: "Le modèle et la couleur sont requis" };
+    if (!Number.isInteger(quantite) || quantite < 1 || quantite > 50) {
+      return { success: false as const, error: "La quantité doit être comprise entre 1 et 50" };
+    }
+    if (Number.isNaN(date.getTime())) return { success: false as const, error: "Indiquez la date de livraison" };
+
+    const modele = await prisma.voitureModel.findUnique({ where: { id: input.voitureModelId }, select: { id: true } });
+    if (!modele) return { success: false as const, error: "Modèle introuvable" };
+
+    let type = await prisma.typeCommande.findFirst({ where: { nom: "INSTITUTION" }, select: { id: true } });
+    if (!type) {
+      type = await prisma.typeCommande.create({
+        data: { id: crypto.randomUUID(), nom: "INSTITUTION", updatedAt: new Date() },
+        select: { id: true },
+      });
+    }
+
+    const telephone = input.telephone?.trim() || "—";
+    let entreprise = await prisma.client_entreprise.findFirst({
+      where: { nom_entreprise: { equals: institution, mode: "insensitive" } },
+      select: { id: true },
+    });
+    if (!entreprise) {
+      entreprise = await prisma.client_entreprise.create({
+        data: {
+          id: crypto.randomUUID(),
+          nom_entreprise: institution,
+          telephone,
+          status_client: "CLIENT",
+          userId: user.id,
+          updatedAt: new Date(),
+        },
+        select: { id: true },
+      });
+    }
+
+    await prisma.commande.createMany({
+      data: Array.from({ length: quantite }, () => ({
+        id: crypto.randomUUID(),
+        nbr_portes: input.nbr_portes || "5",
+        transmission: input.transmission,
+        etapeCommande: "PROPOSITION" as const,
+        motorisation: input.motorisation,
+        couleur,
+        date_livraison: date,
+        updatedAt: new Date(),
+        voitureModelId: input.voitureModelId,
+        clientEntrepriseId: entreprise.id,
+        typeCommandeId: type.id,
+        commandeFlag: "VENDUE" as const,
+      })),
+    });
+
+    revalidatePath("/manager/commandes");
+    return { success: true as const };
+  } catch (error) {
+    console.error("Commande institutionnelle:", error);
+    return {
+      success: false as const,
+      error: error instanceof Error ? error.message : "Impossible de créer la commande",
+    };
+  }
+}
+
+export type CommandeCreeeCarte = {
+  id: string;
+  ids: string[];
+  dispatchIds: string[];
+  nom: string;
+  modele: string | null;
+  couleur: string;
+  transmission: string;
+  motorisation: string;
+  quantite: number;
+  dateLivraison: string;
+  origine: "Institutionnelle" | "Client";
+};
+
+const MOTEUR: Record<string, string> = {
+  ESSENCE: "Essence",
+  DIESEL: "Diesel",
+  ELECTRIQUE: "Électrique",
+  HYBRIDE: "Hybride",
+};
+
+export async function getCommandesCreeesManager(): Promise<CommandeCreeeCarte[]> {
+  const { userId } = await auth();
+  if (!userId) return [];
+  const viewer = await prisma.user.findUnique({ where: { clerkId: userId }, select: { role: true } });
+  if (!viewer || !["MANAGER", "ADMIN", "RESPONSABLE_COMMERCIAL"].includes(viewer.role)) return [];
+
+  const dossiers = await prisma.dossierClientele.findMany({
+    select: { prospectId: true, prospectType: true },
+  });
+  const clientIds = dossiers.filter((row) => row.prospectType === "CLIENT").map((row) => row.prospectId);
+  const entrepriseIds = dossiers.filter((row) => row.prospectType === "ENTREPRISE").map((row) => row.prospectId);
+
+  const commandes = await prisma.commande.findMany({
+    where: {
+      OR: [
+        { TypeCommande: { nom: "INSTITUTION" } },
+        ...(clientIds.length ? [{ clientId: { in: clientIds } }] : []),
+        ...(entrepriseIds.length ? [{ clientEntrepriseId: { in: entrepriseIds } }] : []),
+      ],
+    },
+    orderBy: { createdAt: "desc" },
+    include: {
+      VoitureModel: { select: { model: true } },
+      Client: { select: { nom: true } },
+      Client_entreprise: { select: { nom_entreprise: true } },
+      TypeCommande: { select: { nom: true } },
+    },
+  });
+
+  const groups = new Map<string, CommandeCreeeCarte>();
+  for (const commande of commandes) {
+    const origine = commande.TypeCommande?.nom === "INSTITUTION" ? "Institutionnelle" : "Client";
+    const nom =
+      commande.Client_entreprise?.nom_entreprise ||
+      commande.Client?.nom ||
+      "Commande";
+    const jour = commande.date_livraison.toISOString().slice(0, 10);
+    const key = [origine, nom, commande.voitureModelId, commande.couleur, commande.transmission, jour].join("|");
+    const current = groups.get(key);
+    if (current) {
+      current.quantite += 1;
+      current.ids.push(commande.id);
+      if (commande.etapeCommande === "PROPOSITION") current.dispatchIds.push(commande.id);
+      continue;
+    }
+    groups.set(key, {
+      id: commande.id,
+      ids: [commande.id],
+      dispatchIds: commande.etapeCommande === "PROPOSITION" ? [commande.id] : [],
+      nom,
+      modele: commande.VoitureModel?.model ?? null,
+      couleur: commande.couleur,
+      transmission: commande.transmission === "AUTOMATIQUE" ? "Automatique" : "Manuel",
+      motorisation: MOTEUR[commande.motorisation] ?? commande.motorisation,
+      quantite: 1,
+      dateLivraison: commande.date_livraison.toLocaleDateString("fr-FR"),
+      origine,
+    });
+  }
+  return [...groups.values()];
 }
 
 export async function getAllCommandes() {

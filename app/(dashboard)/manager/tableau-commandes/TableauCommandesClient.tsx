@@ -51,15 +51,40 @@ type CommandeType = {
   updatedAt: Date | string
   etapeCommande: string
   commandeFlag: string
+  numChassis?: string | null
   voitureModel: {
     id: string
     model: string
+    description?: string | null
+    fiche_technique?: string | null
+    image?: string | null
+    couleur?: string | null
   } | null
   client: {
     nom: string
+    email?: string | null
+    telephone?: string | null
+    localisation?: string | null
+    commercial?: string | null
+    entreprise?: string | null
+    secteur_activite?: string | null
+    status_client?: string | null
+    premiere_commande?: boolean
   } | null
   clientEntreprise: {
     nom_entreprise: string
+    sigle?: string | null
+    email?: string | null
+    telephone?: string | null
+    nom_personne_contact?: string | null
+    fonction_personne_contact?: string | null
+    email_personne_contact?: string | null
+    telephone_personne_contact?: string | null
+    localisation?: string | null
+    secteur_activite?: string | null
+    flotte_vehicules?: boolean | null
+    flotte_vehicules_description?: string | null
+    status_client?: string | null
   } | null
 }
 
@@ -115,16 +140,73 @@ const getOrderConfig = (model: string | null): OrderConfig => {
   return { minQuantity: 0, conteneursPerMinOrder: 0 }
 }
 
+function formatDate(value: Date | string | null | undefined) {
+  if (!value) return null
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  return date.toLocaleDateString('fr-FR')
+}
+
+function formatPrix(value: number | null | undefined) {
+  if (value == null) return null
+  return new Intl.NumberFormat('fr-FR').format(value) + ' F'
+}
+
+function nomClient(commande: CommandeType) {
+  const raw = commande as CommandeType & {
+    Client?: { nom?: string | null } | null
+    Client_entreprise?: { nom_entreprise?: string | null; nom_personne_contact?: string | null } | null
+  }
+  return (
+    commande.client?.nom ||
+    raw.Client?.nom ||
+    commande.clientEntreprise?.nom_personne_contact ||
+    raw.Client_entreprise?.nom_personne_contact ||
+    commande.clientEntreprise?.nom_entreprise ||
+    raw.Client_entreprise?.nom_entreprise ||
+    null
+  )
+}
+
+function nomsDe(commandes: CommandeType[], row: GroupedRow) {
+  return commandes
+    .filter((commande) => row.commandeIds.includes(commande.id))
+    .map(nomClient)
+    .filter((nom): nom is string => Boolean(nom))
+    .filter((nom, index, noms) => noms.indexOf(nom) === index)
+}
+
+function Detail({ label, value }: { label: string; value: string | null | undefined }) {
+  if (!value) return null
+  return (
+    <div className="min-w-0">
+      <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">{label}</p>
+      <p className="break-words text-sm font-semibold text-slate-900">{value}</p>
+    </div>
+  )
+}
+
 const TableauCommandesClient = ({ commandes, error, isLoading }: Props) => {
   const router = useRouter()
   const [isRetrying, setIsRetrying] = React.useState(false)
   const [dialogOpen, setDialogOpen] = React.useState(false)
   const [isSaving, setIsSaving] = React.useState(false)
+  const [selectedRow, setSelectedRow] = React.useState<GroupedRow | null>(null)
   
   const handleRetry = () => {
     setIsRetrying(true)
     router.refresh()
     setTimeout(() => setIsRetrying(false), 2000)
+  }
+
+  const charger = (row: GroupedRow) => {
+    const params = new URLSearchParams({
+      commandeIds: JSON.stringify(row.commandeIds),
+      model: row.model,
+      conteneursNeeded: row.conteneursNeeded.toString(),
+      total: row.total.toString(),
+    })
+    router.push(`/manager/tableau-commandes/charger-conteneur?${params.toString()}`)
   }
   
   // Group commandes by voitureModel only (ignoring color differences)
@@ -482,34 +564,30 @@ const TableauCommandesClient = ({ commandes, error, isLoading }: Props) => {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/30 to-purple-50/20 p-4 md:p-6 lg:p-8">
-      <div className="max-w-[1920px] mx-auto space-y-4 md:space-y-6">
-        {/* Header */}
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="bg-gradient-to-br from-blue-600 via-purple-600 to-pink-600 p-3 md:p-4 rounded-2xl shadow-lg transform hover:scale-105 transition-transform">
-              <ShoppingCart className="h-6 w-6 md:h-7 md:w-7 text-white" />
-            </div>
-            <div>
-              <h1 className="text-2xl md:text-3xl lg:text-4xl font-bold bg-gradient-to-r from-gray-900 via-blue-900 to-purple-900 bg-clip-text text-transparent">
-                Tableau des Commandes Validées
-              </h1>
-              <p className="text-gray-600 mt-1 text-sm md:text-base lg:text-lg">
-                Analyse des commandes groupées par modèle et caractéristiques
-              </p>
-            </div>
+    <div className="min-h-screen bg-slate-50 p-3 sm:p-4 md:p-6 lg:p-8">
+      <div className="mx-auto max-w-[1920px] space-y-4 md:space-y-6">
+        <div className="flex items-center gap-3">
+          <div className="rounded-2xl bg-slate-950 p-3 text-white">
+            <ShoppingCart className="h-5 w-5 sm:h-6 sm:w-6" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-xl font-semibold tracking-tight text-slate-950 sm:text-2xl lg:text-3xl">
+              Tableau des Commandes Validées
+            </h1>
+            <p className="text-sm text-slate-500">
+              Commandes groupées par modèle
+            </p>
           </div>
         </div>
 
-        {/* Summary Statistics Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-4">
           {/* Total Commandes */}
           <Card className="shadow-lg border-0 overflow-hidden bg-gradient-to-br from-blue-500 to-blue-600 text-white">
-            <CardContent className="p-6">
+            <CardContent className="p-4 sm:p-6">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-blue-100 text-sm font-medium mb-1">Total Commandes</p>
-                  <p className="text-3xl font-bold">{commandes.length}</p>
+                  <p className="text-2xl font-bold sm:text-3xl">{commandes.length}</p>
                 </div>
                 <div className="bg-white/20 p-3 rounded-xl backdrop-blur-sm">
                   <CheckCircle2 className="h-6 w-6" />
@@ -520,11 +598,11 @@ const TableauCommandesClient = ({ commandes, error, isLoading }: Props) => {
 
           {/* Total Vendu */}
           <Card className="shadow-lg border-0 overflow-hidden bg-gradient-to-br from-red-500 to-red-600 text-white">
-            <CardContent className="p-6">
+            <CardContent className="p-4 sm:p-6">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-red-100 text-sm font-medium mb-1">Total Vendu</p>
-                  <p className="text-3xl font-bold">{summaryStats.totalVendu}</p>
+                  <p className="text-2xl font-bold sm:text-3xl">{summaryStats.totalVendu}</p>
                 </div>
                 <div className="bg-white/20 p-3 rounded-xl backdrop-blur-sm">
                   <TrendingUp className="h-6 w-6" />
@@ -535,11 +613,11 @@ const TableauCommandesClient = ({ commandes, error, isLoading }: Props) => {
 
           {/* Total Disponible */}
           <Card className="shadow-lg border-0 overflow-hidden bg-gradient-to-br from-green-500 to-emerald-600 text-white">
-            <CardContent className="p-6">
+            <CardContent className="p-4 sm:p-6">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-green-100 text-sm font-medium mb-1">Total Disponible</p>
-                  <p className="text-3xl font-bold">{summaryStats.totalDisponible}</p>
+                  <p className="text-2xl font-bold sm:text-3xl">{summaryStats.totalDisponible}</p>
                 </div>
                 <div className="bg-white/20 p-3 rounded-xl backdrop-blur-sm">
                   <Package className="h-6 w-6" />
@@ -550,11 +628,11 @@ const TableauCommandesClient = ({ commandes, error, isLoading }: Props) => {
 
           {/* Groupes Complets */}
           <Card className="shadow-lg border-0 overflow-hidden bg-gradient-to-br from-purple-500 to-purple-600 text-white">
-            <CardContent className="p-6">
+            <CardContent className="p-4 sm:p-6">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-purple-100 text-sm font-medium mb-1">Groupes Complets</p>
-                  <p className="text-3xl font-bold">{summaryStats.completeGroups}</p>
+                  <p className="text-2xl font-bold sm:text-3xl">{summaryStats.completeGroups}</p>
                   <p className="text-purple-200 text-xs mt-1">
                     {summaryStats.incompleteGroups} incomplets
                   </p>
@@ -568,10 +646,10 @@ const TableauCommandesClient = ({ commandes, error, isLoading }: Props) => {
         </div>
 
         {/* Additional Stats Row */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-2 gap-2 sm:gap-4 md:grid-cols-3">
           <Card 
             onClick={() => setDialogOpen(true)}
-            className="shadow-md border border-orange-200 bg-gradient-to-br from-orange-50 to-amber-50 cursor-pointer hover:shadow-lg transition-shadow hover:bg-orange-50/50 hover:text-orange-700 hover:border-orange-700"
+            className="col-span-2 cursor-pointer border border-orange-200 bg-gradient-to-br from-orange-50 to-amber-50 shadow-md md:col-span-1"
           >
             <CardContent className="p-4">
               <div className="flex items-center justify-between">
@@ -646,7 +724,48 @@ const TableauCommandesClient = ({ commandes, error, isLoading }: Props) => {
           </CardHeader>
           <CardContent className="p-4 md:p-6">
             {tableData.length > 0 ? (
-              <div className="overflow-x-auto rounded-lg border border-gray-200">
+              <>
+              <div className="grid gap-3 md:hidden">
+                {tableData.map((row, index) => {
+                  const isComplete = row.enAttente >= 0 && row.total > 0
+                  const isIncomplete = row.enAttente < 0 && row.total > 0
+                  const attente = row.enAttente > 0 ? `+${row.enAttente}` : row.enAttente < 0 ? String(Math.abs(row.enAttente)) : '0'
+                  return (
+                    <article key={index} className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+                      <button type="button" onClick={() => setSelectedRow(row)} className="w-full text-left">
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="text-base font-semibold text-slate-950">{row.model}</h3>
+                          {isComplete && <Badge className="shrink-0 bg-emerald-600 text-white">Complet</Badge>}
+                          {isIncomplete && <Badge className="shrink-0 bg-orange-500 text-white">Incomplet</Badge>}
+                        </div>
+                        <p className="mt-1 text-sm font-medium text-slate-600">{nomsDe(commandes, row).join(' · ') || 'Client non renseigné'}</p>
+                        <div className="mt-3 flex flex-wrap gap-1.5">
+                          {row.couleurs.map((couleur) => <Badge key={couleur} variant="outline">{couleur}</Badge>)}
+                          {row.transmissions.map((item) => <Badge key={item} variant="outline">{item}</Badge>)}
+                          {row.motorisations.map((item) => <Badge key={item} variant="outline">{item}</Badge>)}
+                          {row.portes.map((item) => <Badge key={item} variant="outline">{item} p.</Badge>)}
+                        </div>
+                      </button>
+                      <div className="mt-4 grid grid-cols-4 gap-1 border-t border-slate-100 pt-3 text-center">
+                        <div><p className="text-[10px] font-bold uppercase text-slate-400">Total</p><p className="text-base font-semibold text-slate-950">{row.total || '—'}</p></div>
+                        <div><p className="text-[10px] font-bold uppercase text-slate-400">Vendu</p><p className="text-base font-semibold text-rose-600">{row.vendu}</p></div>
+                        <div><p className="text-[10px] font-bold uppercase text-slate-400">Dispo</p><p className="text-base font-semibold text-emerald-600">{row.disponible}</p></div>
+                        <div><p className="text-[10px] font-bold uppercase text-slate-400">Attente</p><p className="text-base font-semibold text-orange-600">{attente}</p></div>
+                      </div>
+                      <Button
+                        size="sm"
+                        disabled={!isComplete || row.total === 0}
+                        onClick={() => charger(row)}
+                        className="mt-3 w-full"
+                      >
+                        <Truck className="mr-2 h-4 w-4" />
+                        Charger
+                      </Button>
+                    </article>
+                  )
+                })}
+              </div>
+              <div className="hidden overflow-x-auto rounded-lg border border-gray-200 md:block">
                 <Table>
                   <TableHeader>
                     <TableRow className="bg-gradient-to-r from-blue-50 via-purple-50 to-blue-50 hover:bg-gradient-to-r hover:from-blue-50 hover:via-purple-50 hover:to-blue-50">
@@ -705,7 +824,11 @@ const TableauCommandesClient = ({ commandes, error, isLoading }: Props) => {
                           }`}
                         >
                           <TableCell className="font-medium py-4">
-                            <div className="space-y-2">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedRow(row)}
+                              className="w-full space-y-2 rounded-xl px-2 py-1 text-left transition hover:bg-white/80"
+                            >
                               <div className="flex items-center gap-2 flex-wrap">
                                 <div className="font-bold text-gray-900 text-base">{row.model}</div>
                                 {isComplete && (
@@ -721,6 +844,9 @@ const TableauCommandesClient = ({ commandes, error, isLoading }: Props) => {
                                   </Badge>
                                 )}
                               </div>
+                              <p className="text-sm font-medium text-slate-700">
+                                {nomsDe(commandes, row).join(' · ') || 'Client non renseigné'}
+                              </p>
                               <div className="flex flex-wrap gap-2 text-xs md:text-sm">
                                 {row.couleurs.length > 0 && (
                                   <div className="flex flex-wrap gap-1">
@@ -759,7 +885,7 @@ const TableauCommandesClient = ({ commandes, error, isLoading }: Props) => {
                                   </div>
                                 )}
                               </div>
-                            </div>
+                            </button>
                           </TableCell>
                           <TableCell className="text-center py-4">
                             <div className="flex flex-col items-center">
@@ -828,16 +954,7 @@ const TableauCommandesClient = ({ commandes, error, isLoading }: Props) => {
                                     ? 'bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white'
                                     : 'bg-gray-300 text-gray-500 cursor-not-allowed'
                                 }`}
-                                onClick={() => {
-                                  // Navigate to charger conteneur page with commande IDs and conteneurs needed
-                                  const params = new URLSearchParams({
-                                    commandeIds: JSON.stringify(row.commandeIds),
-                                    model: row.model,
-                                    conteneursNeeded: row.conteneursNeeded.toString(),
-                                    total: row.total.toString()
-                                  })
-                                  router.push(`/manager/tableau-commandes/charger-conteneur?${params.toString()}`)
-                                }}
+                                onClick={() => charger(row)}
                               >
                                 <Truck className="h-4 w-4 mr-2" />
                                 Charger
@@ -850,6 +967,7 @@ const TableauCommandesClient = ({ commandes, error, isLoading }: Props) => {
                   </TableBody>
                 </Table>
               </div>
+              </>
             ) : (
               <div className="flex flex-col items-center justify-center py-20 text-gray-400">
                 <div className="bg-gradient-to-br from-gray-100 to-gray-200 p-8 rounded-full mb-4 shadow-inner">
@@ -863,6 +981,96 @@ const TableauCommandesClient = ({ commandes, error, isLoading }: Props) => {
             )}
           </CardContent>
         </Card>
+
+        <Dialog open={selectedRow !== null} onOpenChange={(open) => { if (!open) setSelectedRow(null) }}>
+          <DialogContent className="max-h-[90vh] w-[calc(100%-1rem)] overflow-y-auto p-4 sm:max-w-3xl sm:p-6">
+            {selectedRow && (() => {
+              const lignes = commandes.filter((commande) => selectedRow.commandeIds.includes(commande.id))
+              const modele = lignes.find((commande) => commande.voitureModel)?.voitureModel
+              return (
+                <>
+                  <DialogHeader>
+                    <DialogTitle className="text-xl">{selectedRow.model}</DialogTitle>
+                    <DialogDescription>
+                      {lignes.length} commande{lignes.length > 1 ? 's' : ''} liée{lignes.length > 1 ? 's' : ''} à ce modèle
+                    </DialogDescription>
+                  </DialogHeader>
+                  <div className="space-y-4">
+                    <section className="rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200">
+                      <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">Véhicule</p>
+                      <div className="mt-3 flex flex-col gap-4 sm:flex-row">
+                        {modele?.image ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={modele.image} alt={selectedRow.model} className="h-20 w-28 shrink-0 rounded-xl object-cover" />
+                        ) : null}
+                        <div className="grid flex-1 grid-cols-1 gap-3 min-[420px]:grid-cols-2">
+                          <Detail label="Modèle" value={selectedRow.model} />
+                          <Detail label="Couleur catalogue" value={modele?.couleur} />
+                          <Detail label="Couleurs commandées" value={selectedRow.couleurs.join(', ') || null} />
+                          <Detail label="Transmissions" value={selectedRow.transmissions.join(', ') || null} />
+                          <Detail label="Motorisations" value={selectedRow.motorisations.join(', ') || null} />
+                          <Detail label="Portes" value={selectedRow.portes.join(', ') || null} />
+                        </div>
+                      </div>
+                      {modele?.description ? <p className="mt-3 text-sm text-slate-600">{modele.description}</p> : null}
+                      {modele?.fiche_technique ? <p className="mt-2 text-sm text-slate-600">{modele.fiche_technique}</p> : null}
+                    </section>
+                    <div className="space-y-3">
+                      {lignes.map((commande, index) => {
+                        const raw = commande as CommandeType & {
+                          Client?: CommandeType['client']
+                          Client_entreprise?: CommandeType['clientEntreprise']
+                        }
+                        const personne = commande.client ?? raw.Client
+                        const entreprise = commande.clientEntreprise ?? raw.Client_entreprise
+                        const nom = nomClient(commande) || 'Client non renseigné'
+                        return (
+                          <article key={commande.id} className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
+                            <div className="flex items-start justify-between gap-3">
+                              <div>
+                                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
+                                  {entreprise ? 'Entreprise' : 'Particulier'} · {index + 1}
+                                </p>
+                                <h3 className="text-base font-semibold text-slate-950">{nom}</h3>
+                              </div>
+                              <Badge variant="outline">{commande.commandeFlag}</Badge>
+                            </div>
+                            <div className="mt-4 grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 sm:grid-cols-3">
+                              <Detail label="Nom du client" value={nom} />
+                              <Detail label="Téléphone" value={entreprise?.telephone || personne?.telephone} />
+                              <Detail label="Email" value={entreprise?.email || personne?.email} />
+                              <Detail label="Localisation" value={entreprise?.localisation || personne?.localisation} />
+                              <Detail label="Commercial" value={personne?.commercial} />
+                              <Detail label="Statut" value={entreprise?.status_client || personne?.status_client} />
+                              <Detail label="Secteur" value={entreprise?.secteur_activite || personne?.secteur_activite} />
+                              <Detail label="Contact" value={entreprise?.nom_personne_contact} />
+                              <Detail label="Fonction" value={entreprise?.fonction_personne_contact} />
+                              <Detail label="Tél. contact" value={entreprise?.telephone_personne_contact} />
+                              <Detail label="Email contact" value={entreprise?.email_personne_contact} />
+                              <Detail label="Sigle" value={entreprise?.sigle} />
+                              <Detail label="Entreprise" value={personne?.entreprise} />
+                              <Detail label="Couleur" value={commande.couleur} />
+                              <Detail label="Motorisation" value={commande.motorisation} />
+                              <Detail label="Transmission" value={commande.transmission} />
+                              <Detail label="Portes" value={commande.nbr_portes} />
+                              <Detail label="Châssis" value={commande.numChassis} />
+                              <Detail label="Prix" value={formatPrix(commande.prix_unitaire)} />
+                              <Detail label="Livraison" value={formatDate(commande.date_livraison)} />
+                              <Detail label="Étape" value={commande.etapeCommande} />
+                            </div>
+                            {entreprise?.flotte_vehicules_description ? (
+                              <p className="mt-3 text-sm text-slate-600">{entreprise.flotte_vehicules_description}</p>
+                            ) : null}
+                          </article>
+                        )
+                      })}
+                    </div>
+                  </div>
+                </>
+              )
+            })()}
+          </DialogContent>
+        </Dialog>
 
         {/* Dialog for En Attente */}
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

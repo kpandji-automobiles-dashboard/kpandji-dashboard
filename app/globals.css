@@ -407,3 +407,88 @@
   border-color: var(--border);
   background: var(--card);
 }
+
+/* Manager area: navy and amber, aligned with the manager menu */
+.manager-shell {
+  background:
+    radial-gradient(ellipse 70% 40% at 100% -10%, rgba(251, 191, 36, 0.18), transparent 55%),
+    radial-gradient(ellipse 50% 30% at 0% 0%, rgba(12, 18, 34, 0.06), transparent 50%),
+    #f6f3ec;
+  color: #0c1222;
+}
+
+.manager-shell .min-h-screen,
+.manager-shell .min-h-\[50vh\] {
+  background-color: transparent;
+  background-image: none;
+}
+
+.manager-shell :is(
+  [class*="from-blue-500"],
+  [class*="from-blue-600"],
+  [class*="from-blue-700"],
+  [class*="from-blue-800"],
+  [class*="from-blue-900"],
+  [class*="from-indigo-500"],
+  [class*="from-indigo-600"],
+  [class*="from-indigo-700"],
+  [class*="from-indigo-800"],
+  [class*="from-purple-500"],
+  [class*="from-purple-600"],
+  [class*="from-purple-700"],
+  [class*="from-violet-500"],
+  [class*="from-violet-600"],
+  [class*="from-violet-700"],
+  [class*="from-fuchsia-500"],
+  [class*="from-fuchsia-600"],
+  [class*="from-pink-500"],
+  [class*="from-pink-600"],
+  [class*="from-cyan-500"],
+  [class*="from-cyan-600"]
+) {
+  --tw-gradient-from: #0c1222;
+  --tw-gradient-via: #1b2944;
+  --tw-gradient-to: #0c1222;
+}
+
+.manager-shell :is(
+  [class*="from-blue-50"],
+  [class*="from-indigo-50"],
+  [class*="from-purple-50"],
+  [class*="from-violet-50"],
+  [class*="from-fuchsia-50"],
+  [class*="from-pink-50"],
+  [class*="from-cyan-50"],
+  [class*="via-blue-50"],
+  [class*="via-indigo-50"],
+  [class*="to-purple-50"],
+  [class*="to-indigo-50"]
+) {
+  --tw-gradient-from: #fffdf8;
+  --tw-gradient-via: #f8f1e3;
+  --tw-gradient-to: #f3efe6;
+}
+
+.manager-shell :is(
+  .bg-blue-600,
+  .bg-blue-700,
+  .bg-indigo-600,
+  .bg-indigo-700,
+  .bg-purple-600,
+  .bg-violet-600,
+  .bg-fuchsia-600
+) {
+  background-color: #0c1222;
+}
+
+.manager-shell :is(
+  .bg-blue-600,
+  .bg-blue-700,
+  .bg-indigo-600,
+  .bg-indigo-700,
+  .bg-purple-600,
+  .bg-violet-600,
+  .bg-fuchsia-600
+):hover {
+  background-color: #1b2944;
+}

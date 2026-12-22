@@ -64,6 +64,45 @@ type Commande = {
 
 const MOTORISATIONS = ['ELECTRIQUE', 'ESSENCE', 'DIESEL', 'HYBRIDE'] as const
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (value && typeof value === 'object') return value as Record<string, unknown>
+  return null
+}
+
+function normaliserChassis(raw: unknown): NumeroChassis | null {
+  const item = asRecord(raw)
+  if (!item || typeof item.id !== 'string') return null
+  const ordresRaw = item.ordreMontages ?? item.OrdreMontage
+  const ordres = Array.isArray(ordresRaw) ? ordresRaw : []
+
+  return {
+    id: item.id,
+    chassisNumber: String(item.chassisNumber ?? ''),
+    motorisation: String(item.motorisation ?? ''),
+    numeroConteneur: String(item.numeroConteneur ?? ''),
+    chassisFlag: String(item.chassisFlag ?? ''),
+    createdAt: String(item.createdAt ?? ''),
+    ordreMontages: ordres.flatMap((entry) => {
+      const ordre = asRecord(entry)
+      if (!ordre || typeof ordre.id !== 'string') return []
+      const voiture = asRecord(ordre.voiture ?? ordre.Voiture)
+      const modele = asRecord(voiture?.voitureModel ?? voiture?.VoitureModel)
+      const commande = asRecord(ordre.commande ?? ordre.Commande)
+      const client = asRecord(commande?.client ?? commande?.Client)
+      const entreprise = asRecord(commande?.clientEntreprise ?? commande?.Client_entreprise)
+      return [{
+        id: ordre.id,
+        ordreMontageFlag: String(ordre.ordreMontageFlag ?? ''),
+        voiture: { voitureModel: { model: String(modele?.model ?? '') } },
+        commande: {
+          client: client ? { nom: String(client.nom ?? '') } : null,
+          clientEntreprise: entreprise ? { nom_entreprise: String(entreprise.nom_entreprise ?? '') } : null,
+        },
+      }]
+    }),
+  }
+}
+
 const OrdreMontagePage = () => {
   const [open, setOpen] = React.useState(false)
   const [isSubmitting, setIsSubmitting] = React.useState(false)
@@ -111,7 +150,11 @@ const OrdreMontagePage = () => {
         throw new Error('Erreur lors du chargement')
       }
       const data = await response.json()
-      setNumeroChassisList(data)
+      const rows = Array.isArray(data) ? data : []
+      setNumeroChassisList(rows.flatMap((row) => {
+        const chassis = normaliserChassis(row)
+        return chassis ? [chassis] : []
+      }))
     } catch (error) {
       console.error('Error fetching numero chassis:', error)
       toast.error('Erreur lors du chargement des numéros de châssis')
@@ -395,20 +438,21 @@ const OrdreMontagePage = () => {
   const filteredOccupiedChassis = numeroChassisList
     .filter(chassis => chassis.chassisFlag === 'OCCUPE')
     .filter(chassis => {
-      const ordreMontage = chassis.ordreMontages[0]
+      const ordreMontage = chassis.ordreMontages?.[0]
       return ordreMontage?.ordreMontageFlag === 'CREER'
     })
     .filter(chassis => {
       if (!searchTerm) return true
-      const ordreMontage = chassis.ordreMontages[0]
+      const ordreMontage = chassis.ordreMontages?.[0]
       const clientName = ordreMontage?.commande?.client?.nom ||
                         ordreMontage?.commande?.clientEntreprise?.nom_entreprise || ''
       const voitureModel = ordreMontage?.voiture?.voitureModel?.model || ''
+      const terme = searchTerm.toLowerCase()
 
-      return chassis.chassisNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-             clientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-             voitureModel.toLowerCase().includes(searchTerm.toLowerCase()) ||
-             chassis.motorisation.toLowerCase().includes(searchTerm.toLowerCase())
+      return (chassis.chassisNumber || '').toLowerCase().includes(terme) ||
+             clientName.toLowerCase().includes(terme) ||
+             voitureModel.toLowerCase().includes(terme) ||
+             (chassis.motorisation || '').toLowerCase().includes(terme)
     })
 
   const totalChassis = numeroChassisList.length
@@ -1167,8 +1211,9 @@ const OrdreMontagePage = () => {
                 ) : filteredOccupiedChassis.length > 0 ? (
                   filteredOccupiedChassis.map((chassis) => {
                       // Get the first ordre montage (should typically be only one)
-                      const ordreMontage = chassis.ordreMontages[0]
-                      const voitureModel = ordreMontage?.voiture?.voitureModel?.model || 'N/A'
+                      const ordreMontage = chassis.ordreMontages?.[0]
+                      if (!ordreMontage) return null
+                      const voitureModel = ordreMontage.voiture?.voitureModel?.model || 'N/A'
                       const clientName = ordreMontage?.commande?.client?.nom ||
                                        ordreMontage?.commande?.clientEntreprise?.nom_entreprise ||
                                        'Client inconnu'

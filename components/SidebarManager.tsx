@@ -3,7 +3,6 @@
 import {
   Home,
   Users,
-  Warehouse,
   Truck,
   ClipboardList,
   AlertTriangle,
@@ -53,7 +52,7 @@ const navItems = [
   {
     id: 4,
     icon: <ClipboardList className="w-5 h-5" />,
-    label: "commandes",
+    label: "Commandes",
     href: "/manager/commandes",
     category: "commandes"
   },
@@ -81,7 +80,7 @@ const navItems = [
   {
     id: 8,
     icon: <Truck className="w-5 h-5" />,
-    label: "Conteneur Arrivés",
+    label: "Conteneurs arrivés",
     href: "/manager/conteneur-arrives",
     category: "commandes"
   },
@@ -110,8 +109,8 @@ const navItems = [
   {
     id: 13,
     icon: <CarFront className="w-5 h-5" />,
-    label: "Sortie Parking",
-    href: "/manager/ajouter-modele",
+    label: "Livraison Voiture",
+    href: "/manager/livraison-voiture",
     category: "operations"
   },
   {
@@ -158,138 +157,107 @@ const navItems = [
   },
 ];
 
-const SidebarManager = ({ isOpen }: { isOpen: boolean }) => {
+const SidebarManager = ({ isOpen, onNavigate }: { isOpen: boolean; onNavigate?: () => void }) => {
   const pathname = usePathname();
   const [mounted, setMounted] = useState(false);
 
-  // Ensure we only use pathname after client-side hydration
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  // Responsive width calculation
-  const responsiveWidth = isOpen ? "md:w-64 w-20" : "w-20";
-
-  // Group items by category for better organization
   const groupedItems = navItems.reduce((acc, item) => {
-    if (!acc[item.category]) {
-      acc[item.category] = [];
-    }
+    if (!acc[item.category]) acc[item.category] = [];
     acc[item.category].push(item);
     return acc;
   }, {} as Record<string, typeof navItems>);
 
-  const categoryLabels = {
+  const categoryLabels: Record<string, string> = {
     main: "Principal",
     commandes: "Commandes",
-    management: "Gestion",
-    inventory: "Inventaire",
     operations: "Opérations",
     reports: "Rapports",
-    settings: "Configuration"
+    settings: "Configuration",
+    Communication: "Communication",
   };
 
   return (
     <aside
-      className={clsx(
-        "h-full border-r border-gray-200 bg-white shadow-lg transition-all duration-300 ease-in-out overflow-y-auto -mt-10",
-        responsiveWidth
-      )}
+      className="flex h-full w-full flex-col overflow-hidden bg-[#0c1222] text-white"
       role="navigation"
       aria-label="Navigation principale du manager"
     >
-      <div className="flex flex-col h-full bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50">
-        {/* Header */}
-        <div className="p-4 border-b border-gray-200 bg-white/80 backdrop-blur-sm">
-          <div className={clsx(
-            "flex items-center transition-all duration-300",
-            isOpen ? "justify-start gap-3" : "justify-center"
-          )}>
-            <div className="w-8 h-8 bg-gradient-to-br from-blue-600 to-indigo-700 rounded-lg flex items-center justify-center shadow-md">
-              <Warehouse className="w-5 h-5 text-white" />
+      <div className="relative overflow-hidden border-b border-white/10 px-3 py-4">
+        <div className="pointer-events-none absolute -right-6 -top-8 h-24 w-24 rounded-full bg-amber-400/20 blur-2xl" />
+        <div className={clsx("relative flex items-center", isOpen ? "gap-3" : "justify-center")}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo.png" alt="Kpandji" className="h-9 w-9 shrink-0 rounded-xl bg-white object-contain p-1" />
+          {isOpen && (
+            <div className="min-w-0">
+              <h2 className="truncate text-sm font-semibold tracking-wide">Manager</h2>
+              <p className="truncate text-[11px] text-amber-200/80">Kpandji Automobiles</p>
             </div>
-            {isOpen && (
-              <div className="hidden md:block">
-                <h2 className="text-lg font-bold text-gray-900">Manager</h2>
-                <p className="text-xs text-gray-500">Gestion des opérations</p>
-              </div>
-            )}
-          </div>
+          )}
         </div>
+      </div>
 
-        {/* Navigation Items */}
-        <nav className="flex-1 p-4 space-y-6" role="navigation">
-          {Object.entries(groupedItems).map(([category, items]) => (
-            <div key={category} className="space-y-2">
-              {isOpen && (
-                <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-3 mb-2">
-                  {categoryLabels[category as keyof typeof categoryLabels]}
-                </h3>
-              )}
-              
-              {items.map((item, index) => {
-                // Only check active state after mount to prevent hydration mismatch
-                const isActive = mounted && pathname === item.href;
+      <nav className="flex-1 space-y-5 overflow-y-auto px-2 py-4">
+        {Object.entries(groupedItems).map(([category, items]) => (
+          <div key={category}>
+            {isOpen && (
+              <p className="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-amber-200/70">
+                {categoryLabels[category] ?? category}
+              </p>
+            )}
+            <div className="space-y-1">
+              {items.map((item) => {
+                const isActive = mounted && (item.href === "/manager"
+                  ? pathname === "/manager"
+                  : pathname === item.href || pathname.startsWith(`${item.href}/`));
 
                 return (
                   <Link
                     key={item.id}
                     href={item.href}
+                    title={item.label}
+                    onClick={onNavigate}
                     className={clsx(
-                      "group flex items-center text-gray-700 duration-200 ease-in-out transform px-3 py-2.5 rounded-xl",
-                      "hover:bg-white hover:shadow-sm hover:scale-[1.02] transition-all",
-                      isOpen ? "justify-start gap-3" : "justify-center",
+                      "group flex min-h-11 items-center rounded-xl text-sm font-medium transition",
+                      isOpen ? "gap-3 px-2.5" : "justify-center px-0",
                       isActive
-                        ? "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-lg scale-[1.02]"
-                        : "hover:text-gray-900"
+                        ? "bg-white text-[#0c1222] shadow-[0_8px_20px_-12px_rgba(251,191,36,0.9)]"
+                        : "text-slate-300 hover:bg-white/10 hover:text-white"
                     )}
-                    style={{
-                      transitionDelay: `${Math.min(index * 20, 200)}ms`,
-                    }}
                     aria-label={item.label}
                     aria-current={isActive ? "page" : undefined}
                   >
-                    <div className={clsx(
-                      "transition-all duration-200 group-hover:scale-110",
-                      isActive ? "text-white" : "text-gray-600 group-hover:text-blue-600"
-                    )}>
-                      {item.icon}
-                    </div>
-                    
                     <span
                       className={clsx(
-                        "text-sm font-medium transition-all duration-300 whitespace-nowrap",
-                        isOpen 
-                          ? "opacity-100" 
-                          : "opacity-0 w-0 overflow-hidden"
+                        "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition",
+                        isActive ? "bg-amber-400 text-[#0c1222]" : "bg-white/5 text-amber-100 group-hover:bg-amber-400/20 group-hover:text-amber-200"
                       )}
                     >
-                      {item.label}
+                      {item.icon}
                     </span>
+                    {isOpen && <span className="truncate">{item.label}</span>}
                   </Link>
                 );
               })}
             </div>
-          ))}
-        </nav>
-
-        {/* Footer */}
-        <div className="p-4 border-t border-gray-200 bg-white/80 backdrop-blur-sm">
-          <div className={clsx(
-            "flex items-center transition-all duration-300",
-            isOpen ? "justify-start gap-3" : "justify-center"
-          )}>
-            <div className="w-8 h-8 bg-gradient-to-br from-gray-400 to-gray-500 rounded-lg flex items-center justify-center shadow-md">
-              <Users className="w-4 h-4 text-white" />
-            </div>
-            {isOpen && (
-              <div className="hidden md:block">
-                <p className="text-xs text-gray-500">Session Manager</p>
-                <p className="text-xs text-gray-400">Connecté</p>
-              </div>
-            )}
           </div>
-        </div>
+        ))}
+      </nav>
+
+      <div className={clsx("m-2 flex items-center rounded-2xl bg-white/5 px-2.5 py-2.5 ring-1 ring-white/10", isOpen ? "gap-3" : "justify-center")}>
+        <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-400/15 text-emerald-300">
+          <span className="absolute right-0 top-0 h-2 w-2 rounded-full bg-emerald-400" />
+          <Users className="h-4 w-4" />
+        </span>
+        {isOpen && (
+          <div className="min-w-0">
+            <p className="truncate text-xs font-semibold">Session manager</p>
+            <p className="text-[11px] text-emerald-300/80">En ligne</p>
+          </div>
+        )}
       </div>
     </aside>
   );
