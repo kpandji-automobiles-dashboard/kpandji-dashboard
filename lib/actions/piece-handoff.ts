@@ -67,7 +67,7 @@ export async function deliverReservedPieces(reservationId: string, equipeId: str
     if (!validId(reservationId) || !validId(equipeId)) return { success: false, error: "Identifiants invalides." };
     return await prisma.$transaction(async (tx): Promise<Result> => {
       const [reservation, team, existing] = await Promise.all([
-        tx.pieceReservation.findUnique({ where: { id: reservationId }, select: { id: true, quantity: true, status: true, ordreMontageId: true } }),
+        tx.pieceReservation.findUnique({ where: { id: reservationId }, select: { id: true, quantity: true, status: true, ordreMontageId: true, allocations: { where: { status: "ACTIVE" }, select: { equipeId: true, quantity: true } } } }),
         tx.equipe.findUnique({ where: { id: equipeId }, select: { id: true, ordreMontageId: true, chefUser: { select: { role: true, isActive: true } } } }),
         tx.pieceHandoff.findUnique({ where: { reservationId }, select: { id: true, equipeId: true } }),
       ]);
@@ -77,6 +77,10 @@ export async function deliverReservedPieces(reservationId: string, equipeId: str
       if (!reservation || reservation.status !== "ACTIVE" || reservation.quantity <= 0 ||
           team?.ordreMontageId !== reservation.ordreMontageId || !team.chefUser?.isActive || team.chefUser.role !== UserRole.CHEFEQUIPE) {
         return { success: false, error: "Réservation ou équipe non prête pour la remise." };
+      }
+      if (reservation.allocations.some((row) => row.equipeId !== equipeId) ||
+          reservation.allocations.reduce((sum, row) => sum + row.quantity, 0) !== reservation.quantity) {
+        return { success: false, error: "Allouez d'abord toutes les pièces physiques réservées à cette équipe." };
       }
       const handoff = await tx.pieceHandoff.create({
         data: { reservationId, equipeId, quantity: reservation.quantity, deliveredById: actor.id },

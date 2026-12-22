@@ -2,7 +2,9 @@
 
 import { prisma } from "../prisma";
 import { revalidatePath } from "next/cache";
-import { EtapeTool } from "@prisma/client";
+import { EtapeSparePart, EtapeTool, Prisma, UserRole } from "@prisma/client";
+import { getActiveRoleUser } from "@/lib/require-active-role";
+import { success } from "zod";
 
 // Type guard for objects with toNumber method
 interface HasToNumber {
@@ -110,38 +112,44 @@ export async function getSubcasesByConteneur(conteneurId: string) {
     });
 
     // Serialize Date objects in subcases and nested conteneur
-    const serializedSubcases = (subcases as unknown[]).map((subcase: unknown) => {
-      const s = subcase as Record<string, unknown> & {
-        createdAt: Date;
-        updatedAt: Date;
-        Conteneur?: Record<string, unknown> & {
+    const serializedSubcases = (subcases as unknown[]).map(
+      (subcase: unknown) => {
+        const s = subcase as Record<string, unknown> & {
           createdAt: Date;
           updatedAt: Date;
-          dateEmbarquement: Date | null;
-          dateArriveProbable: Date | null;
+          Conteneur?: Record<string, unknown> & {
+            createdAt: Date;
+            updatedAt: Date;
+            dateEmbarquement: Date | null;
+            dateArriveProbable: Date | null;
+          };
+          SparePart?: unknown[];
+          Tool?: unknown[];
         };
-        SparePart?: unknown[];
-        Tool?: unknown[];
-      };
-      return {
-        ...s,
-        createdAt: (s.createdAt as Date).toISOString(),
-        updatedAt: (s.updatedAt as Date).toISOString(),
-        conteneur: s.Conteneur
-          ? {
-              ...s.Conteneur,
-              createdAt: (s.Conteneur.createdAt as Date).toISOString(),
-              updatedAt: (s.Conteneur.updatedAt as Date).toISOString(),
-              dateEmbarquement:
-                (s.Conteneur.dateEmbarquement as Date | null)?.toISOString() || null,
-              dateArriveProbable:
-                (s.Conteneur.dateArriveProbable as Date | null)?.toISOString() || null,
-            }
-          : null,
-        spareParts: s.SparePart,
-        tools: s.Tool,
-      };
-    });
+        return {
+          ...s,
+          createdAt: (s.createdAt as Date).toISOString(),
+          updatedAt: (s.updatedAt as Date).toISOString(),
+          conteneur: s.Conteneur
+            ? {
+                ...s.Conteneur,
+                createdAt: (s.Conteneur.createdAt as Date).toISOString(),
+                updatedAt: (s.Conteneur.updatedAt as Date).toISOString(),
+                dateEmbarquement:
+                  (
+                    s.Conteneur.dateEmbarquement as Date | null
+                  )?.toISOString() || null,
+                dateArriveProbable:
+                  (
+                    s.Conteneur.dateArriveProbable as Date | null
+                  )?.toISOString() || null,
+              }
+            : null,
+          spareParts: s.SparePart,
+          tools: s.Tool,
+        };
+      },
+    );
 
     return { success: true, data: serializedSubcases };
   } catch (error) {
@@ -176,12 +184,18 @@ export async function getSubcase(id: string) {
             createdAt: (subcase.Conteneur.createdAt as Date).toISOString(),
             updatedAt: (subcase.Conteneur.updatedAt as Date).toISOString(),
             dateEmbarquement:
-              (subcase.Conteneur.dateEmbarquement as Date | null)?.toISOString() || null,
+              (
+                subcase.Conteneur.dateEmbarquement as Date | null
+              )?.toISOString() || null,
             dateArriveProbable:
-              (subcase.Conteneur.dateArriveProbable as Date | null)?.toISOString() || null,
+              (
+                subcase.Conteneur.dateArriveProbable as Date | null
+              )?.toISOString() || null,
           }
         : null,
-      spareParts: ((subcase as Record<string, unknown>).SparePart as unknown[] || []).map((sparePart: unknown) => {
+      spareParts: (
+        ((subcase as Record<string, unknown>).SparePart as unknown[]) || []
+      ).map((sparePart: unknown) => {
         const sp = sparePart as Record<string, unknown> & {
           createdAt: Date;
           updatedAt: Date;
@@ -192,7 +206,9 @@ export async function getSubcase(id: string) {
           updatedAt: (sp.updatedAt as Date).toISOString(),
         };
       }),
-      tools: ((subcase as Record<string, unknown>).Tool as unknown[] || []).map((tool: unknown) => {
+      tools: (
+        ((subcase as Record<string, unknown>).Tool as unknown[]) || []
+      ).map((tool: unknown) => {
         const t = tool as Record<string, unknown> & {
           createdAt: Date;
           updatedAt: Date;
@@ -220,6 +236,9 @@ export async function updateSubcase(
   },
 ) {
   try {
+    if (!(await getActiveRoleUser([UserRole.MAGASINIER]))) {
+      return { success: false, error: "Accès réservé au magasinier actif." };
+    }
     const subcase = await prisma.subcase.update({
       where: { id },
       data: {
@@ -307,7 +326,10 @@ export async function getCommandesWithModelsForSubcase(subcaseId: string) {
     }
 
     // Remap for internal logic
-    const conteneur = (subcase as Record<string, unknown>).Conteneur as Record<string, unknown>;
+    const conteneur = (subcase as Record<string, unknown>).Conteneur as Record<
+      string,
+      unknown
+    >;
     const commandes = (conteneur?.Commande || []) as unknown[];
 
     // Serialize Decimal values and Date objects
@@ -372,7 +394,8 @@ export async function getVoitureModelsForConteneur(conteneurId: string) {
     }
 
     // Remap for internal logic
-    const commandes = ((conteneur as unknown) as { Commande: unknown[] }).Commande || [];
+    const commandes =
+      (conteneur as unknown as { Commande: unknown[] }).Commande || [];
 
     // Get unique voiture models from commandes
     const modelMap = new Map<string, { id: string; model: string }>();
@@ -410,6 +433,16 @@ export async function createSparePart(data: {
   storageId?: string;
 }) {
   try {
+    if (!(await getActiveRoleUser([UserRole.MAGASINIER]))) {
+      return { success: false, error: "Accès réservé au magasinier actif." };
+    }
+    if (
+      typeof data.partCode !== "string" || !data.partCode.trim() ||
+      !Number.isSafeInteger(data.quantity) || data.quantity <= 0
+    ) {
+      return { success: false, error: "Code ou quantité invalide." };
+    }
+    const pieceReferenceId = await findPieceReferenceId(data.partCode);
     const sparePart = await prisma.sparePart.create({
       data: {
         id: crypto.randomUUID(),
@@ -425,6 +458,7 @@ export async function createSparePart(data: {
         verificationConteneurId: data.verificationConteneurId,
         storageId: data.storageId,
         updatedAt: new Date(),
+        pieceReferenceId,
       },
     });
 
@@ -454,6 +488,16 @@ export async function addSparePartToSubcase(
   },
 ) {
   try {
+    if (!(await getActiveRoleUser([UserRole.MAGASINIER]))) {
+      return { success: false, error: "Accès réservé au magasinier actif." };
+    }
+    if (
+      typeof data.partCode !== "string" || !data.partCode.trim() ||
+      !Number.isSafeInteger(data.quantity) || data.quantity <= 0
+    ) {
+      return { success: false, error: "Code ou quantité invalide." };
+    }
+    const pieceReferenceId = await findPieceReferenceId(data.partCode);
     const sparePart = await prisma.sparePart.create({
       data: {
         id: crypto.randomUUID(),
@@ -464,6 +508,7 @@ export async function addSparePartToSubcase(
         subcaseId: subcaseId,
         commandeId: data.commandeId,
         updatedAt: new Date(),
+        pieceReferenceId,
       },
     });
 
@@ -474,24 +519,28 @@ export async function addSparePartToSubcase(
     return { success: false, error: "Failed to add spare part" };
   }
 }
-async function findPieceReferenceId(
-  partCode : string,
-): Promise<string|null>{
 
-  const normalizeCode = partCode.trim().toUpperCase()
+async function findPieceReferenceId(partCode: string): Promise<string | null> {
+  const normalizeCode = partCode.trim().toUpperCase();
 
   const references = await prisma.pieceReference.findMany({
     select: {
-      id : true,
+      id: true,
       partCode: true,
-    }
-  })
+    },
+  });
 
-  const filter = pieceReferenceSchema.filter(
-    (pieceReference)
-  )
+  const matches = references.filter(
+    (references) => references.partCode.trim().toUpperCase() === normalizeCode,
+  );
 
+  if (matches.length !== 1) {
+    return null;
+  }
+
+  return matches[0].id;
 }
+
 // ... existing code ...
 
 export async function updateSparePart(
@@ -506,9 +555,88 @@ export async function updateSparePart(
   },
 ) {
   try {
+    if (!(await getActiveRoleUser([UserRole.MAGASINIER]))) {
+      return { success: false, error: "Accès réservé au magasinier actif." };
+    }
+    if (
+      (data.partCode !== undefined &&
+        (typeof data.partCode !== "string" || !data.partCode.trim())) ||
+      (data.quantity !== undefined &&
+        (!Number.isSafeInteger(data.quantity) || data.quantity <= 0))
+    ) {
+      return { success: false, error: "Code ou quantité invalide." };
+    }
+    const currentSparePart = await prisma.sparePart.findUnique({
+      where: {
+        id: sparePartId,
+      },
+      select: {
+        id: true,
+        partCode: true,
+        pieceReferenceId: true,
+        etapeSparePart: true,
+        quantity: true,
+      },
+    });
+
+    if (!currentSparePart) {
+      return {
+        success: false,
+        error: "Pièce physique introuvable",
+      };
+    }
+
+    const codeChanged: boolean =
+      data.partCode !== undefined &&
+      data.partCode.trim().toUpperCase() !==
+        currentSparePart.partCode.trim().toUpperCase();
+
+    if (
+      codeChanged === true &&
+      currentSparePart.etapeSparePart === EtapeSparePart.RANGE
+    ) {
+      return {
+        success: false,
+        error: "Impossible de modifier le code d'une pièce déjà rangée.",
+      };
+    }
+
+    const quantityChanged: boolean =
+      data.quantity !== undefined &&
+      data.quantity !== currentSparePart.quantity;
+
+    if (
+      quantityChanged === true &&
+      currentSparePart.etapeSparePart === EtapeSparePart.RANGE
+    ) {
+      return{
+        success: false,
+        error: "Impossible de modifier directement la quantité d'une pièce rangée"
+      }
+    }
+    let pieceReferenceId = currentSparePart.pieceReferenceId;
+
+    if (codeChanged === true && data.partCode !== undefined) {
+      pieceReferenceId = await findPieceReferenceId(data.partCode);
+    }
+
     const sparePart = await prisma.sparePart.update({
-      where: { id: sparePartId },
-      data,
+      where: {
+        id: sparePartId,
+        partCode: currentSparePart.partCode,
+        pieceReferenceId: currentSparePart.pieceReferenceId,
+        etapeSparePart: currentSparePart.etapeSparePart,
+        quantity: currentSparePart.quantity,
+      },
+      data: {
+        partCode: data.partCode,
+        partName: data.partName,
+        partNameFrench: data.partNameFrench,
+        verificationName: data.verificationName,
+        quantity: data.quantity,
+        statusVerification: data.statusVerification,
+        pieceReferenceId,
+      },
     });
 
     revalidatePath(`/magasinier/subcase/${sparePart.subcaseId}`);
@@ -534,6 +662,11 @@ export async function updateSparePart(
       },
     };
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError) {
+      if (error.code === "P2025") {
+        return { success: false, error: "La pièce a été modifiée ou supprimée. Rechargez et réessayez." };
+      }
+    }
     console.error("Error updating spare part:", error);
     const errorMessage =
       error instanceof Error ? error.message : "Failed to update spare part";
@@ -543,17 +676,24 @@ export async function updateSparePart(
 
 export async function deleteSparePart(sparePartId: string) {
   try {
+    if (!(await getActiveRoleUser([UserRole.MAGASINIER]))) {
+      return { success: false, error: "Accès réservé au magasinier actif." };
+    }
     const sparePart = await prisma.sparePart.findUnique({
       where: { id: sparePartId },
-      select: { subcaseId: true },
+      select: { subcaseId: true, etapeSparePart: true },
     });
 
     if (!sparePart) {
       return { success: false, error: "Spare part not found" };
     }
 
+    if (sparePart.etapeSparePart === EtapeSparePart.RANGE) {
+      return { success: false, error: "Impossible de supprimer une pièce rangée." };
+    }
+
     await prisma.sparePart.delete({
-      where: { id: sparePartId },
+      where: { id: sparePartId, etapeSparePart: sparePart.etapeSparePart },
     });
 
     revalidatePath(`/magasinier/subcase/${sparePart.subcaseId}`);
@@ -663,9 +803,12 @@ export async function updateSparePartVerificationStatus(
   statusVerification: "RETROUVE" | "MODIFIE" | "NON_RETROUVE",
 ) {
   try {
+    if (!(await getActiveRoleUser([UserRole.MAGASINIER]))) {
+      return { success: false, error: "Accès réservé au magasinier actif." };
+    }
     const sparePart = await prisma.sparePart.update({
       where: { id: sparePartId },
-      data: { 
+      data: {
         statusVerification,
         updatedAt: new Date(),
       },

@@ -2,6 +2,9 @@
 
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
+import { allocateReservedPieces } from "@/lib/actions/piece-allocation";
+import { getActiveRoleUser } from "@/lib/require-active-role";
+import { UserRole } from "@prisma/client";
 
 export async function getAllStockDisponible() {
   try {
@@ -139,7 +142,7 @@ export async function updateStockQuantity(stockId: string, quantity: number) {
   try {
     const stock = await prisma.stockDisponible.update({
       where: { id: stockId },
-      data: { 
+      data: {
         quantity,
         updatedAt: new Date(),
       },
@@ -213,79 +216,20 @@ export async function attributeSparePart(data: {
   ordreMontageId: string;
   quantity: number;
 }) {
-  try {
-    // First, find or create MontageSparePart for the ordreMontage
-    // But since ordreMontage has montages, and montages have montageSpareParts,
-    // For simplicity, assume we create MontageSparePartAttribution directly
-    // But the model requires montageSparePartId
-
-    // Perhaps find the montage for the ordreMontage
-    const ordreMontage = await prisma.ordreMontage.findUnique({
-      where: { id: data.ordreMontageId },
-      include: { Montage: true },
-    });
-
-    if (!ordreMontage || ((ordreMontage as unknown) as { Montage: unknown[] }).Montage.length === 0) {
-      return {
-        success: false,
-        error: "No montage found for this ordreMontage",
-      };
-    }
-
-    const montage = ((ordreMontage as unknown) as { Montage: Array<{ id: string }> }).Montage[0]; // Assume first montage
-
-    // Find or create MontageSparePart
-    let montageSparePart = await prisma.montageSparePart.findFirst({
-      where: { montageId: montage.id },
-    });
-
-    if (!montageSparePart) {
-      montageSparePart = await prisma.montageSparePart.create({
-        data: {
-          id: crypto.randomUUID(),
-          montageId: montage.id,
-          qte_commandee: data.quantity.toString(),
-          qte_attribue: data.quantity.toString(),
-          equipe_montage: data.equipeId,
-          updatedAt: new Date(),
-        },
-      });
-    }
-
-    // Create MontageSparePartAttribution
-    const attribution = await prisma.montageSparePartAttribution.create({
-      data: {
-        id: crypto.randomUUID(),
-        equipeId: data.equipeId,
-        montageSparePartId: (montageSparePart as { id: string }).id,
-        updatedAt: new Date(),
-        SparePart: {
-          connect: { id: data.sparePartId },
-        },
-      },
-    });
-
-    // Update SparePart quantity
-    const sparePart = await prisma.sparePart.findUnique({
-      where: { id: data.sparePartId },
-    });
-
-    if (sparePart) {
-      await prisma.sparePart.update({
-        where: { id: data.sparePartId },
-        data: {
-          quantity: sparePart.quantity - data.quantity,
-          etapeSparePart: "ATTRIBUE",
-          updatedAt: new Date(),
-        },
-      });
-    }
-
-    return { success: true, data: attribution };
-  } catch (error) {
-    console.error("Error attributing spare part:", error);
-    return { success: false, error: "Failed to attribute spare part" };
+  if (!(await getActiveRoleUser([UserRole.MAGASINIER]))) {
+    return { success: false, error: "Accès réservé au magasinier actif." };
   }
+  const montages = await prisma.montage.findMany({
+    where: { OR: [{ ordreMontageId: data.ordreMontageId }, { no_chassis: data.ordreMontageId }] },
+    select: { id: true },
+    take: 2,
+  });
+  if (montages.length !== 1) return { success: false, error: "Montage introuvable ou ambigu." };
+  return allocateReservedPieces({
+    equipeId: data.equipeId,
+    montageId: montages[0].id,
+    spareParts: [{ id: data.sparePartId, quantity: data.quantity }],
+  });
 }
 
 export async function saveSparePartAttribution(data: {
@@ -293,62 +237,10 @@ export async function saveSparePartAttribution(data: {
   montageId: string;
   spareParts: { id: string; quantity: number }[];
 }) {
-  try {
-    // Create or find MontageSparePart
-    let montageSparePart = await prisma.montageSparePart.findFirst({
-      where: { montageId: data.montageId },
-    });
-
-    if (!montageSparePart) {
-      montageSparePart = await prisma.montageSparePart.create({
-        data: {
-          id: crypto.randomUUID(),
-          montageId: data.montageId,
-          qte_commandee: "0",
-          qte_attribue: "0",
-          equipe_montage: data.equipeId,
-          updatedAt: new Date(),
-        },
-      });
-    }
-
-    // Create attributions for each spare part
-    for (const sp of data.spareParts) {
-      const sparePart = await prisma.sparePart.findUnique({
-        where: { id: sp.id },
-      });
-
-      if (sparePart && sparePart.quantity >= sp.quantity) {
-        // Create attribution
-        await prisma.montageSparePartAttribution.create({
-          data: {
-            id: crypto.randomUUID(),
-            equipeId: data.equipeId,
-            montageSparePartId: montageSparePart.id,
-            updatedAt: new Date(),
-            SparePart: {
-              connect: { id: sp.id },
-            },
-          },
-        });
-
-        // Update spare part quantity
-        await prisma.sparePart.update({
-          where: { id: sp.id },
-          data: {
-            quantity: sparePart.quantity - sp.quantity,
-            etapeSparePart: "ATTRIBUE",
-            updatedAt: new Date(),
-          },
-        });
-      }
-    }
-
+  const result = await allocateReservedPieces(data);
+  if (result.success) {
     revalidatePath("/magasinier/attributionpieces");
     revalidatePath(`/magasinier/attributionpieces/${data.equipeId}`);
-    return { success: true, message: "Attribution enregistrée avec succès" };
-  } catch (error) {
-    console.error("Error saving spare part attribution:", error);
-    return { success: false, error: "Failed to save attribution" };
   }
+  return result;
 }

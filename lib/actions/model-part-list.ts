@@ -32,15 +32,22 @@ export async function createPieceReference(
     if (!parsed.success)
       return { success: false, error: "Code et nom de pièce requis." };
 
-    const reference = await prisma.pieceReference.create({
-      data: { ...parsed.data, createdById: actor.id },
-      select: { id: true, partCode: true, name: true },
-    });
+    const reference = await prisma.$transaction(async (tx) => {
+      const references = await tx.pieceReference.findMany({ select: { partCode: true } });
+      if (references.some((row) => row.partCode.trim().toUpperCase() === parsed.data.partCode)) {
+        return null;
+      }
+      return tx.pieceReference.create({
+        data: { ...parsed.data, createdById: actor.id },
+        select: { id: true, partCode: true, name: true },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    if (!reference) return { success: false, error: "Ce code de pièce existe déjà." };
     return { success: true, reference };
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
+      (error.code === "P2002" || error.code === "P2034")
     ) {
       return { success: false, error: "Ce code de pièce existe déjà." };
     }
@@ -67,21 +74,23 @@ export async function updatePieceReference(
     if (!parsed.success)
       return { success: false, error: "Code et nom de pièce requis." };
 
-    const reference = await prisma.pieceReference.update({
-      where: {
-        id: parsed.data.id,
-      },
-      data: {
-        partCode: parsed.data.partCode,
-        name: parsed.data.name,
-        updatedById: actor.id,
-      },
-      select: { id: true, partCode: true, name: true },
-    });
+    const reference = await prisma.$transaction(async (tx) => {
+      const references = await tx.pieceReference.findMany({ select: { id: true, partCode: true } });
+      if (references.some((row) => row.id !== parsed.data.id &&
+        row.partCode.trim().toUpperCase() === parsed.data.partCode)) {
+        return null;
+      }
+      return tx.pieceReference.update({
+        where: { id: parsed.data.id },
+        data: { partCode: parsed.data.partCode, name: parsed.data.name, updatedById: actor.id },
+        select: { id: true, partCode: true, name: true },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    if (!reference) return { success: false, error: "Ce code de pièce existe déjà." };
     return { success: true, reference };
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
-      if (error.code === "P2002") {
+      if (error.code === "P2002" || error.code === "P2034") {
         return { success: false, error: "Ce code de pièce existe déjà." };
       }
       if (error.code === "P2025") {

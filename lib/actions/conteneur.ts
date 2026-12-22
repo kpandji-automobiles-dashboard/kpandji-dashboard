@@ -3,7 +3,8 @@
 import { prisma } from "../prisma";
 import { revalidatePath } from "next/cache";
 import { Decimal } from "@prisma/client/runtime/library";
-import { EtapeConteneur, EtapeCommande } from "@prisma/client";
+import { EtapeConteneur, EtapeCommande, Prisma, UserRole } from "@prisma/client";
+import { getActiveRoleUser } from "@/lib/require-active-role";
 
 // Type guard for objects with toNumber method
 interface HasToNumber {
@@ -2543,9 +2544,20 @@ export async function getConteneursDecharge() {
 
 export async function markConteneurAsVerifie(conteneurId: string) {
   try {
+    if (!(await getActiveRoleUser([UserRole.MAGASINIER]))) {
+      return { success: false, error: "Accès réservé au magasinier actif." };
+    }
+    await prisma.$transaction(async (tx) => {
+    const conteneur = await tx.conteneur.findUnique({
+      where: { id: conteneurId },
+      select: { isVerified: true },
+    });
+    if (!conteneur || conteneur.isVerified) {
+      throw new Error("Conteneur introuvable ou déjà vérifié.");
+    }
     // Create VerificationConteneur first
     
-    const verificationConteneur = await prisma.verificationConteneur.create({
+    const verificationConteneur = await tx.verificationConteneur.create({
       data: {
         id: crypto.randomUUID(),
         conteneurId: conteneurId,
@@ -2555,7 +2567,7 @@ export async function markConteneurAsVerifie(conteneurId: string) {
 
     // Create RapportVerification linked to VerificationConteneur
     
-    await prisma.rapportVerification.create({
+    await tx.rapportVerification.create({
       data: {
         id: crypto.randomUUID(),
         verificationConteneurId: verificationConteneur.id,
@@ -2564,7 +2576,7 @@ export async function markConteneurAsVerifie(conteneurId: string) {
     });
 
     // Update all spare parts from subcases
-    await prisma.sparePart.updateMany({
+    await tx.sparePart.updateMany({
       where: { Subcase: { conteneurId } },
       data: {
         etapeSparePart: "VERIFIER",
@@ -2573,7 +2585,7 @@ export async function markConteneurAsVerifie(conteneurId: string) {
     });
 
     // Update all spare parts from commandes
-    await prisma.sparePart.updateMany({
+    await tx.sparePart.updateMany({
       where: { Commande: { conteneurId } },
       data: {
         etapeSparePart: "VERIFIER",
@@ -2582,7 +2594,7 @@ export async function markConteneurAsVerifie(conteneurId: string) {
     });
 
     // Update conteneur
-    await prisma.conteneur.update({
+    await tx.conteneur.update({
       where: { id: conteneurId },
       data: {
         etapeConteneur: "VERIFIER",
@@ -2591,10 +2603,11 @@ export async function markConteneurAsVerifie(conteneurId: string) {
     });
 
     // Update all commandes in the conteneur
-    await prisma.commande.updateMany({
+    await tx.commande.updateMany({
       where: { conteneurId },
       data: { etapeCommande: "VERIFIER" },
     });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     revalidatePath("/magasinier/verification");
     return { success: true };

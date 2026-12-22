@@ -509,3 +509,39 @@ export async function rejectPieceReferenceProposal(
     };
   }
 }
+
+export async function getPendingPieceReferenceCodes() {
+  try {
+    const actor = await getActiveRoleUser([UserRole.MAGASINIER]);
+
+    if (!actor) {
+      return {
+        success: false as const,
+        error: "Accès réservé aux magasiniers actifs.",
+      };
+    }
+
+    const proposals = await prisma.pieceReferenceProposal.findMany({
+      where: {
+        status: PieceReferenceProposalStatus.EN_ATTENTE_VALIDATION,
+      },
+      select: {
+        partCode: true,
+      },
+    });
+
+    return {
+      success: true as const,
+      codes: proposals.map((proposal) =>
+        proposal.partCode.trim().toUpperCase(),
+      ),
+    };
+  } catch (error) {
+    console.error("getPendingPieceReferenceCodes:", error);
+
+    return {
+      success: false as const,
+      error: "Impossible de récupérer les codes en attente.",
+    };
+  }
+}

@@ -193,6 +193,7 @@ model Equipe {
   ordreMontageId              String?
   ordreMontage                OrdreMontage?                 @relation(fields: [ordreMontageId], references: [id])
   pieceHandoffs               PieceHandoff[]
+  pieceReservationAllocations PieceReservationAllocation[]
   activite                    String
   createdAt                   DateTime                      @default(now())
   updatedAt                   DateTime                      @updatedAt
@@ -1224,6 +1225,7 @@ model SparePart {
   MontageSparePartAttribution MontageSparePartAttribution[]
   MontageSparePart            MontageSparePart[]
   referenceProposalItems      PieceReferenceProposalItem[]
+  pieceReservationAllocations PieceReservationAllocation[]
 }
 
 enum PieceReferenceProposalStatus {
@@ -1385,6 +1387,7 @@ model PieceReservation {
   createdAt        DateTime               @default(now())
   updatedAt        DateTime               @updatedAt
   handoffs         PieceHandoff[]
+  allocations      PieceReservationAllocation[]
 
   @@unique([ordreMontageId, pieceReferenceId])
   @@index([pieceReferenceId, status])
@@ -1412,6 +1415,29 @@ model PieceHandoff {
 
   @@index([reservationId, status])
   @@index([equipeId, status])
+}
+
+enum PieceReservationAllocationStatus {
+  ACTIVE
+  RETURNED
+  CONSUMED
+}
+
+// Pièces physiques affectées avant leur remise à l'équipe.
+model PieceReservationAllocation {
+  id          String       @id @default(uuid())
+  reservationId String
+  reservation PieceReservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  equipeId    String
+  equipe      Equipe        @relation(fields: [equipeId], references: [id], onDelete: Restrict)
+  sparePartId String
+  sparePart   SparePart    @relation(fields: [sparePartId], references: [id], onDelete: Restrict)
+  quantity    Int
+  status      PieceReservationAllocationStatus @default(ACTIVE)
+  createdAt   DateTime     @default(now())
+
+  @@unique([reservationId, sparePartId])
+  @@index([sparePartId])
 }
 
 model StockDisponible {
