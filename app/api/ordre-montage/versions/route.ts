@@ -5,13 +5,19 @@ import { prisma } from "@/lib/prisma";
 
 export async function GET(request: NextRequest) {
   try {
-    if (!(await hasActiveRole([UserRole.MANAGER]))) return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
+    if (!(await hasActiveRole([UserRole.MANAGER, UserRole.CHEFUSINE]))) return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
     const commandeId = request.nextUrl.searchParams.get("commandeId");
-    if (!commandeId) return NextResponse.json({ error: "Commande requise" }, { status: 400 });
-    const commande = await prisma.commande.findUnique({ where: { id: commandeId }, select: { voitureModelId: true } });
-    if (!commande?.voitureModelId) return NextResponse.json({ error: "Modèle absent" }, { status: 404 });
+    const ordreMontageId = request.nextUrl.searchParams.get("ordreMontageId");
+    if (!commandeId && !ordreMontageId) return NextResponse.json({ error: "Commande ou ordre requis" }, { status: 400 });
+    const voitureModelId = ordreMontageId
+      ? (await prisma.ordreMontage.findUnique({
+          where: { id: ordreMontageId },
+          select: { Voiture: { select: { voitureModelId: true } } },
+        }))?.Voiture.voitureModelId
+      : (await prisma.commande.findUnique({ where: { id: commandeId! }, select: { voitureModelId: true } }))?.voitureModelId;
+    if (!voitureModelId) return NextResponse.json({ error: "Modèle absent" }, { status: 404 });
     const versions = await prisma.modelPartListVersion.findMany({
-      where: { voitureModelId: commande.voitureModelId },
+      where: { voitureModelId },
       select: { id: true, version: true, _count: { select: { partLines: true } } },
       orderBy: { version: "desc" },
     });

@@ -1,8 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { Motorisation, Prisma, UserRole } from '@prisma/client'
+import { z } from 'zod'
+import { getActiveRoleUser } from '@/lib/require-active-role'
+
+const chassisSchema = z.object({
+  chassisNumber: z.string().trim().min(1).transform(value => value.toUpperCase()),
+  motorisation: z.nativeEnum(Motorisation),
+  numeroConteneur: z.string().trim().min(1),
+}).strict()
 
 export async function GET() {
   try {
+    if (!(await getActiveRoleUser([UserRole.MANAGER, UserRole.CHEFUSINE]))) {
+      return NextResponse.json({ error: 'Accès refusé' }, { status: 403 })
+    }
     const numeroChassis = await prisma.numeroChassis.findMany({
       include: {
         OrdreMontage: {
@@ -56,15 +68,12 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json()
-    const { chassisNumber, motorisation, numeroConteneur } = body
-
-    if (!chassisNumber || !motorisation || !numeroConteneur) {
-      return NextResponse.json(
-        { error: 'Tous les champs sont obligatoires' },
-        { status: 400 }
-      )
+    if (!(await getActiveRoleUser([UserRole.MANAGER]))) {
+      return NextResponse.json({ error: 'Accès refusé' }, { status: 403 })
     }
+    const parsed = chassisSchema.safeParse(await request.json().catch(() => null))
+    if (!parsed.success) return NextResponse.json({ error: 'Données invalides' }, { status: 400 })
+    const { chassisNumber, motorisation, numeroConteneur } = parsed.data
 
     const numeroChassis = await prisma.numeroChassis.create({
       data: {
@@ -78,6 +87,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(numeroChassis, { status: 201 })
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      return NextResponse.json({ error: 'Ce VIN existe déjà' }, { status: 409 })
+    }
     console.error('Error creating numero chassis:', error)
     return NextResponse.json(
       { error: 'Erreur lors de la création du numéro de châssis' },

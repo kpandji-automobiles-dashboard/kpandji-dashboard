@@ -5,16 +5,21 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { toast } from 'sonner'
+import AssociateComposition from './AssociateComposition'
 import { Play, Car, User, Hash, Clock, CheckCircle, AlertCircle, Settings, Wrench, Palette, Zap, Cog, Calendar} from 'lucide-react'
 
 interface OrdreMontage {
   id: string
   ordreMontageFlag: string
+  transmittedAt: string | null
+  transmittedBy: { firstName: string | null; lastName: string | null } | null
+  partListVersion: { id: string; version: number } | null
+  Voiture: { VoitureModel: { model: string } | null }
   Commande: {
     id: string
     VoitureModel: {
       model: string
-    }
+    } | null
     Client?: {
       nom: string
     }
@@ -28,8 +33,9 @@ interface OrdreMontage {
 }
 
 interface Montage {
+  ordreMontageId: string | null
   etapeMontage: string
-  no_chassis: string
+  no_chassis: string | null
   Commande_Montage_commandeIdToCommande: {
     date_livraison: string
     couleur: string
@@ -63,14 +69,17 @@ const Page = () => {
         fetch('/api/montage')
       ])
       
+      if (!ordreRes.ok || !montageRes.ok) throw new Error('Données indisponibles')
       const ordreData = await ordreRes.json()
       const montageData = await montageRes.json()
       
       setOrdreMontages(Array.isArray(ordreData) ? ordreData : [])
       setMontages(Array.isArray(montageData) ? montageData : [])
+      return true
     } catch (error) {
       console.error('Error fetching data:', error)
       toast.error('Erreur lors du chargement des données')
+      return false
     } finally {
       setLoading(false)
     }
@@ -128,7 +137,7 @@ const Page = () => {
     if (!Array.isArray(montages)) {
       return {}
     }
-    return montages.reduce((acc, montage) => {
+    return montages.filter(montage => montage.etapeMontage !== 'VALIDE' && montage.etapeMontage !== 'CREATION').reduce((acc, montage) => {
       if (!acc[montage.etapeMontage]) {
         acc[montage.etapeMontage] = []
       }
@@ -175,7 +184,7 @@ const Page = () => {
                   <div className="text-sm text-gray-500">Ordres validés</div>
                 </div>
                 <div className="text-center">
-                  <div className="text-2xl font-bold text-indigo-600">{montages.length}</div>
+                  <div className="text-2xl font-bold text-indigo-600">{montages.filter(m => m.etapeMontage !== 'VALIDE' && m.etapeMontage !== 'CREATION').length}</div>
                   <div className="text-sm text-gray-500">Montages actifs</div>
                 </div>
               </div>
@@ -212,11 +221,13 @@ const Page = () => {
                             <div className="p-2 bg-blue-100 rounded-lg group-hover:bg-blue-200 transition-colors">
                               <Car className="h-5 w-5 text-blue-600" />
                             </div>
-                            <span className="font-bold text-gray-900 text-lg">{ordre.Commande.VoitureModel.model}</span>
+                            <span className="font-bold text-gray-900 text-lg">{ordre.Voiture.VoitureModel?.model ?? 'Modèle non renseigné'}</span>
                           </div>
                         </div>
                         
                         <div className="space-y-3">
+                          <p className="text-xs text-gray-600">Ordre : <span className="font-mono">{ordre.id}</span></p>
+                          <p className="text-xs text-gray-600">Commande : <span className="font-mono">{ordre.Commande.id}</span></p>
                           <div className="flex items-center space-x-3 text-gray-700">
                             <User className="h-4 w-4 text-gray-500" />
                             <span className="font-medium">{ordre.Commande.Client?.nom || ordre.Commande.Client_entreprise?.nom_entreprise}</span>
@@ -225,14 +236,30 @@ const Page = () => {
                             <Hash className="h-4 w-4 text-gray-500" />
                             <span className="font-mono text-sm bg-gray-100 px-2 py-1 rounded">{ordre.NumeroChassis.chassisNumber}</span>
                           </div>
+                          <p className="text-sm text-gray-700">Statut : {ordre.ordreMontageFlag}</p>
+                          <p className="text-sm text-gray-700">Transmis par : {ordre.transmittedBy
+                            ? [ordre.transmittedBy.firstName, ordre.transmittedBy.lastName].filter(Boolean).join(' ') || 'Non renseigné'
+                            : 'Non renseigné'}</p>
+                          <p className="text-sm text-gray-700">Date : {ordre.transmittedAt
+                            ? new Date(ordre.transmittedAt).toLocaleString('fr-FR')
+                            : 'Non renseigné'}</p>
+                          <p className="text-sm text-gray-700">Composition : {ordre.partListVersion
+                            ? `Version ${ordre.partListVersion.version}`
+                            : 'Aucune composition associée'}</p>
+                          {!ordre.partListVersion && (
+                            <>
+                              <p className="text-xs text-amber-800">Une composition officielle compatible est nécessaire avant la réservation et le lancement.</p>
+                              <AssociateComposition orderId={ordre.id} onSuccess={fetchData} />
+                            </>
+                          )}
                         </div>
                       
-                      <Button 
-                        onClick={() => handleLancerExecution(ordre.id)}
+                      <Button
+                        disabled
                         className="w-full bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-700 hover:to-green-700 text-white font-semibold py-3 rounded-xl shadow-lg hover:shadow-xl transition-all duration-200 transform hover:scale-105"
                       >
                         <Play className="h-5 w-5 mr-2" />
-                        Lancer Montage
+                        Lancement disponible après sécurisation
                       </Button>
                     </div>
                   </div>

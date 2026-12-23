@@ -16,6 +16,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Loader2, Plus, Settings, Car, Package, CheckCircle, Clock, Search } from 'lucide-react'
 import { toast } from 'sonner'
+import TransmissionForm from './TransmissionForm'
 
 type NumeroChassis = {
   id: string
@@ -43,23 +44,12 @@ type NumeroChassis = {
   }>
 }
 
-type Commande = {
+type TransmittedOrderSummary = {
   id: string
-  couleur: string | null
-  motorisation: string | null
-  transmission: string | null
-  nbr_portes: string | null
-  prix_unitaire: number | null
-  etapeCommande: string
-  voitureModel: {
-    model: string
-  } | null
-  client: {
-    nom: string
-  } | null
-  clientEntreprise: {
-    nom_entreprise: string
-  } | null
+  Commande: { id: string }
+  NumeroChassis: { chassisNumber: string }
+  Voiture: { VoitureModel: { model: string } | null }
+  partListVersion: { version: number } | null
 }
 
 const MOTORISATIONS = ['ELECTRIQUE', 'ESSENCE', 'DIESEL', 'HYBRIDE'] as const
@@ -71,6 +61,8 @@ const OrdreMontagePage = () => {
   const [motorisation, setMotorisation] = React.useState('')
   const [numeroConteneur, setNumeroConteneur] = React.useState('')
   const [numeroChassisList, setNumeroChassisList] = React.useState<NumeroChassis[]>([])
+  const [transmittedOrders, setTransmittedOrders] = React.useState<TransmittedOrderSummary[]>([])
+  const [isLoadingChassis, setIsLoadingChassis] = React.useState(true)
   const [fieldErrors, setFieldErrors] = React.useState<{
     chassisNumber: string
     motorisation: string
@@ -81,24 +73,8 @@ const OrdreMontagePage = () => {
     numeroConteneur: ''
   })
 
-  // Ordre de Montage dialog state
   const [ordreMontageOpen, setOrdreMontageOpen] = React.useState(false)
-  const [isOrdreMontageSubmitting, setIsOrdreMontageSubmitting] = React.useState(false)
-  const [selectedChassis, setSelectedChassis] = React.useState('')
-  const [selectedCommande, setSelectedCommande] = React.useState('')
-  const [selectedPartListVersion, setSelectedPartListVersion] = React.useState('')
-  const [partListVersions, setPartListVersions] = React.useState<{ id: string; version: number; count: number }[]>([])
-  const [versionMessage, setVersionMessage] = React.useState('')
-  const [commandes, setCommandes] = React.useState<Commande[]>([])
-  const [isLoadingCommandes, setIsLoadingCommandes] = React.useState(false)
-  const [isLoadingChassis, setIsLoadingChassis] = React.useState(true)
-  const [ordreMontageErrors, setOrdreMontageErrors] = React.useState<{
-    chassis: string
-    commande: string
-  }>({
-    chassis: '',
-    commande: ''
-  })
+  const [ordreMontageBusy, setOrdreMontageBusy] = React.useState(false)
 
   // Search state
   const [searchTerm, setSearchTerm] = React.useState('')
@@ -112,30 +88,32 @@ const OrdreMontagePage = () => {
       }
       const data = await response.json()
       setNumeroChassisList(data)
+      return true
     } catch (error) {
       console.error('Error fetching numero chassis:', error)
       toast.error('Erreur lors du chargement des numéros de châssis')
+      return false
     } finally {
       setIsLoadingChassis(false)
     }
   }, [])
 
-  const fetchCommandesVerifier = React.useCallback(async () => {
-    setIsLoadingCommandes(true)
+  const fetchTransmittedOrders = React.useCallback(async () => {
     try {
-      const response = await fetch('/api/commandes?etape=VERIFIER', { cache: 'no-store' })
-      if (!response.ok) {
-        throw new Error('Erreur lors du chargement des commandes')
-      }
-      const data = await response.json()
-      setCommandes(data)
-    } catch (error) {
-      console.error('Error fetching commandes:', error)
-      toast.error('Erreur lors du chargement des commandes')
-    } finally {
-      setIsLoadingCommandes(false)
+      const response = await fetch('/api/ordre-montage', { cache: 'no-store' })
+      if (!response.ok) throw new Error('Ordres indisponibles')
+      setTransmittedOrders(await response.json() as TransmittedOrderSummary[])
+      return true
+    } catch {
+      toast.error('Impossible d’actualiser les ordres transmis')
+      return false
     }
   }, [])
+
+  const refreshAfterTransmission = React.useCallback(async () => {
+    const [chassisUpdated, ordersUpdated] = await Promise.all([fetchNumeroChassis(), fetchTransmittedOrders()])
+    return chassisUpdated && ordersUpdated
+  }, [fetchNumeroChassis, fetchTransmittedOrders])
 
   const handleCreateMontage = async (ordreMontageId: string) => {
     try {
@@ -177,7 +155,6 @@ const OrdreMontagePage = () => {
   }
 
   const hasUnsavedChanges = chassisNumber.trim() || motorisation || numeroConteneur.trim()
-  const hasOrdreMontageUnsavedChanges = selectedChassis || selectedCommande
 
   const resetForm = () => {
     setChassisNumber('')
@@ -190,20 +167,13 @@ const OrdreMontagePage = () => {
     })
   }
 
-  const resetOrdreMontageForm = () => {
-    setSelectedChassis('')
-    setSelectedCommande('')
-    setSelectedPartListVersion('')
-    setPartListVersions([])
-    setOrdreMontageErrors({
-      chassis: '',
-      commande: ''
-    })
-  }
-
   React.useEffect(() => {
     fetchNumeroChassis()
   }, [fetchNumeroChassis])
+
+  React.useEffect(() => {
+    fetchTransmittedOrders()
+  }, [fetchTransmittedOrders])
 
   // Keyboard shortcuts
   React.useEffect(() => {
@@ -236,32 +206,6 @@ const OrdreMontagePage = () => {
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
   }, [open, isSubmitting, hasUnsavedChanges, motorisation, chassisNumber, numeroConteneur])
-
-  React.useEffect(() => {
-    if (ordreMontageOpen) {
-      fetchCommandesVerifier()
-    }
-  }, [ordreMontageOpen, fetchCommandesVerifier])
-
-  React.useEffect(() => {
-    setSelectedPartListVersion('')
-    setPartListVersions([])
-    setVersionMessage('')
-    if (!selectedCommande) return
-    let cancelled = false
-    fetch(`/api/ordre-montage/versions?commandeId=${encodeURIComponent(selectedCommande)}`)
-      .then(async (response) => {
-        if (!response.ok) throw new Error('Versions indisponibles')
-        return response.json() as Promise<{ id: string; version: number; count: number }[]>
-      })
-      .then((versions) => {
-        if (cancelled) return
-        setPartListVersions(versions)
-        if (!versions.length) setVersionMessage('Aucune liste de pièces pour ce modèle.')
-      })
-      .catch(() => { if (!cancelled) setVersionMessage('Listes de pièces indisponibles pour le moment.') })
-    return () => { cancelled = true }
-  }, [selectedCommande])
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -326,68 +270,6 @@ const OrdreMontagePage = () => {
     }
   }
 
-  const handleOrdreMontageSubmit = async (event: React.FormEvent) => {
-    event.preventDefault()
-
-    // Validate selections
-    const errors = {
-      chassis: selectedChassis ? '' : 'Veuillez sélectionner un numéro de châssis',
-      commande: selectedCommande ? '' : 'Veuillez sélectionner une commande'
-    }
-
-    setOrdreMontageErrors(errors)
-
-    // Check if there are any errors
-    if (Object.values(errors).some(error => error)) {
-      toast.error('Veuillez corriger les erreurs dans le formulaire')
-      return
-    }
-
-    setIsOrdreMontageSubmitting(true)
-    try {
-      const response = await fetch('/api/ordre-montage', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          commandeId: selectedCommande,
-          numeroChassisId: selectedChassis,
-          ...(selectedPartListVersion && { partListVersionId: selectedPartListVersion }),
-        }),
-      })
-
-      if (!response.ok) {
-        const error = await response.json()
-        throw new Error(error.error || 'Erreur lors de la création')
-      }
-
-      toast.success('Ordre de montage créé avec succès', {
-        description: `Le châssis et la commande ont été associés avec succès.`,
-        duration: 4000,
-      })
-
-      setOrdreMontageOpen(false)
-      resetOrdreMontageForm()
-      await fetchNumeroChassis() // Refresh to show updated chassis status
-    } catch (error) {
-      console.error('Error creating ordre montage:', error)
-      const errorMessage = error instanceof Error ? error.message : 'Erreur lors de la création'
-      toast.error(errorMessage, {
-        description: 'Veuillez réessayer ou contacter le support si le problème persiste.',
-        duration: 5000,
-      })
-
-      // Set field error if it's a specific error
-      if (errorMessage.includes('voiture') && errorMessage.includes('associée')) {
-        setOrdreMontageErrors(prev => ({
-          ...prev,
-          commande: 'Aucune voiture associée à cette commande'
-        }))
-      }
-    } finally {
-      setIsOrdreMontageSubmitting(false)
-    }
-  }
-
   const disponibleChassis = numeroChassisList.filter(
     (item) => item.chassisFlag === 'DISPONIBLE'
   )
@@ -395,12 +277,12 @@ const OrdreMontagePage = () => {
   const filteredOccupiedChassis = numeroChassisList
     .filter(chassis => chassis.chassisFlag === 'OCCUPE')
     .filter(chassis => {
-      const ordreMontage = chassis.ordreMontages[0]
+      const ordreMontage = chassis.ordreMontages.find(order => order.ordreMontageFlag === 'CREER')
       return ordreMontage?.ordreMontageFlag === 'CREER'
     })
     .filter(chassis => {
       if (!searchTerm) return true
-      const ordreMontage = chassis.ordreMontages[0]
+      const ordreMontage = chassis.ordreMontages.find(order => order.ordreMontageFlag === 'CREER')
       const clientName = ordreMontage?.commande?.client?.nom ||
                         ordreMontage?.commande?.clientEntreprise?.nom_entreprise || ''
       const voitureModel = ordreMontage?.voiture?.voitureModel?.model || ''
@@ -477,313 +359,37 @@ const OrdreMontagePage = () => {
               <CardTitle className="text-white text-xl">Ordre de Montage</CardTitle>
             </CardHeader>
             <CardContent className="p-6">
-              <Dialog open={ordreMontageOpen} onOpenChange={(newOpen) => {
-                // Prevent closing if form has unsaved changes and is not submitting
-                if (!newOpen && hasOrdreMontageUnsavedChanges && !isOrdreMontageSubmitting) {
-                  const confirmClose = window.confirm(
-                    "Vous avez des modifications non enregistrées. Voulez-vous vraiment fermer cette fenêtre ?"
-                  );
-                  if (!confirmClose) return;
-                }
-                setOrdreMontageOpen(newOpen);
-                if (!newOpen) {
-                  // Reset form when closing
-                  resetOrdreMontageForm();
-                }
-              }}>
+              <Dialog open={ordreMontageOpen} onOpenChange={value => { if (!ordreMontageBusy) setOrdreMontageOpen(value) }}>
                 <DialogTrigger asChild>
                   <Button className="w-full flex items-center justify-center gap-3 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 text-white shadow-lg hover:shadow-xl transition-all duration-300 transform hover:scale-[1.02] group focus:ring-4 focus:ring-indigo-500/30 focus:outline-none">
                     <div className="bg-white/20 p-1.5 rounded-full group-hover:bg-white/30 transition-colors duration-200">
                       <Settings className="h-4 w-4" />
                     </div>
-                    <span className="font-medium">Créer Ordre de Montage</span>
+                    <span className="font-medium">Transmettre des ordres</span>
                   </Button>
                 </DialogTrigger>
 
-                <DialogContent className="sm:max-w-[650px] p-0 gap-0 border-0 shadow-2xl max-h-[90vh] overflow-hidden">
-                  {/* Enhanced Header */}
-                  <div className="bg-gradient-to-br from-indigo-600 via-indigo-700 to-purple-700 p-6 text-white rounded-t-lg relative overflow-hidden">
-                    {/* Background Pattern */}
-                    <div className="absolute inset-0 opacity-10">
-                      <div className="absolute top-4 right-4 w-24 h-24 bg-white/20 rounded-full blur-xl"></div>
-                      <div className="absolute bottom-4 left-4 w-16 h-16 bg-white/15 rounded-full blur-lg"></div>
-                    </div>
-
-                    <DialogHeader className="space-y-3 relative z-10">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-4">
-                          <div className="bg-white/20 p-3 rounded-xl backdrop-blur-sm shadow-lg">
-                            <Settings className="h-7 w-7" />
-                          </div>
-                          <div>
-                            <DialogTitle className="text-2xl font-bold text-white leading-tight">
-                              Créer un Ordre de Montage
-                            </DialogTitle>
-                            <DialogDescription className="text-indigo-100 mt-1 text-base">
-                              Associez un numéro de châssis disponible à une commande vérifiée
-                            </DialogDescription>
-                          </div>
-                        </div>
-
-                        {/* Progress Indicator */}
-                        <div className="hidden sm:flex items-center gap-2 bg-white/10 px-3 py-1.5 rounded-full backdrop-blur-sm">
-                          <div className="w-2 h-2 bg-indigo-300 rounded-full animate-pulse"></div>
-                          <span className="text-sm font-medium text-indigo-100">Étape 1/1</span>
-                        </div>
-                      </div>
+                <DialogContent className="sm:max-w-[650px] max-h-[90vh] overflow-y-auto p-0">
+                  <div className="bg-gradient-to-r from-indigo-600 to-purple-700 p-6 text-white">
+                    <DialogHeader>
+                      <DialogTitle className="text-xl text-white">Transmission des ordres de montage</DialogTitle>
+                      <DialogDescription className="text-indigo-100">
+                        Une ligne par véhicule et par VIN. La transmission est commune à tous les ordres.
+                      </DialogDescription>
                     </DialogHeader>
                   </div>
-
-                  {/* Form Content with Enhanced Layout */}
-                  <div className="p-6 bg-white overflow-y-auto max-h-[calc(90vh-200px)]">
-                    <form onSubmit={handleOrdreMontageSubmit} className="space-y-7">
-                      {/* Progress Bar */}
-                      <div className="w-full bg-gray-200 rounded-full h-2 mb-6">
-                        <div className="bg-gradient-to-r from-indigo-500 to-purple-500 h-2 rounded-full transition-all duration-500 ease-out" style={{width: '100%'}}></div>
-                      </div>
-
-                      {/* Chassis Selection - Enhanced */}
-                      <div className="space-y-3 group">
-                        <Label htmlFor="chassis" className="text-sm font-semibold text-gray-700 flex items-center gap-2">
-                          <div className="w-2 h-2 bg-indigo-500 rounded-full transition-colors group-focus-within:bg-indigo-600"></div>
-                          Numéro de châssis disponible <span className="text-red-500">*</span>
-                        </Label>
-                        <Select
-                          value={selectedChassis}
-                          onValueChange={(value) => {
-                            setSelectedChassis(value);
-                            setOrdreMontageErrors(prev => ({...prev, chassis: ''}));
-                          }}
-                          disabled={isLoadingCommandes}
-                        >
-                          <SelectTrigger
-                            id="chassis"
-                            className={`h-12 border-2 transition-all duration-200 ${
-                              ordreMontageErrors.chassis
-                                ? 'border-red-300 focus:border-red-500 focus:ring-red-500/20'
-                                : 'border-gray-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20'
-                            } ${isLoadingCommandes ? 'opacity-50 cursor-not-allowed' : ''}`}
-                          >
-                            <SelectValue placeholder={
-                              isLoadingCommandes
-                                ? "Chargement des châssis disponibles..."
-                                : disponibleChassis.length === 0
-                                  ? "Aucun châssis disponible"
-                                  : "Sélectionner un numéro de châssis"
-                            } />
-                          </SelectTrigger>
-                          <SelectContent className="border-2 border-gray-200 shadow-xl max-h-[200px]">
-                            {disponibleChassis.length > 0 ? (
-                              disponibleChassis.map((chassis) => (
-                                <SelectItem
-                                  key={chassis.id}
-                                  value={chassis.id}
-                                  className="hover:bg-indigo-50 focus:bg-indigo-50 cursor-pointer py-3 px-4 transition-colors"
-                                >
-                                  <div className="flex items-start gap-3">
-                                    <div className="w-8 h-8 bg-gradient-to-r from-indigo-400 to-indigo-600 rounded-lg flex items-center justify-center shadow-sm">
-                                      <span className="text-white font-bold text-xs">
-                                        {chassis.chassisNumber.split('-')[2]}
-                                      </span>
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                      <div className="font-semibold text-gray-900 truncate">
-                                        {chassis.chassisNumber}
-                                      </div>
-                                      <div className="grid grid-cols-2 gap-2 mt-1 text-xs text-gray-600">
-                                        <div>
-                                          <span className="font-medium">Motorisation:</span> {chassis.motorisation}
-                                        </div>
-                                        <div>
-                                          <span className="font-medium">Conteneur:</span> {chassis.numeroConteneur}
-                                        </div>
-                                      </div>
-                                    </div>
-                                  </div>
-                                </SelectItem>
-                              ))
-                            ) : (
-                              <div className="py-6 text-center text-gray-500">
-                                <div className="text-2xl mb-2">📦</div>
-                                <p className="font-medium">Aucun châssis disponible</p>
-                                <p className="text-sm text-gray-400 mt-1">
-                                  Tous les châssis sont actuellement occupés
-                                </p>
-                              </div>
-                            )}
-                          </SelectContent>
-                        </Select>
-                        {ordreMontageErrors.chassis && (
-                          <p className="text-sm text-red-600 flex items-center gap-1">
-                            <span className="text-red-500">⚠</span> {ordreMontageErrors.chassis}
-                          </p>
-                        )}
-                        <p className="text-xs text-gray-500 ml-4 flex items-center gap-1">
-                          <span className="text-indigo-500">💡</span> Seuls les châssis avec le statut &quot;DISPONIBLE&quot; sont affichés
-                        </p>
-                      </div>
-
-                      {/* Commande Selection - Enhanced */}
-                      <div className="space-y-3 group">
-                        <Label htmlFor="commande" className="text-sm font-semibold text-gray-700 flex items-center gap-2">
-                          <div className="w-2 h-2 bg-indigo-500 rounded-full transition-colors group-focus-within:bg-indigo-600"></div>
-                          Commande vérifiée <span className="text-red-500">*</span>
-                        </Label>
-                        <Select
-                          value={selectedCommande}
-                          onValueChange={(value) => {
-                            setSelectedCommande(value);
-                            setOrdreMontageErrors(prev => ({...prev, commande: ''}));
-                          }}
-                          disabled={isLoadingCommandes}
-                        >
-                          <SelectTrigger
-                            id="commande"
-                            className={`h-12 border-2 transition-all duration-200 ${
-                              ordreMontageErrors.commande
-                                ? 'border-red-300 focus:border-red-500 focus:ring-red-500/20'
-                                : 'border-gray-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20'
-                            } ${isLoadingCommandes ? 'opacity-50 cursor-not-allowed' : ''}`}
-                          >
-                            <SelectValue placeholder={
-                              isLoadingCommandes
-                                ? "Chargement des commandes..."
-                                : commandes.length === 0
-                                  ? "Aucune commande vérifiée"
-                                  : "Sélectionner une commande"
-                            } />
-                          </SelectTrigger>
-                          <SelectContent className="border-2 border-gray-200 shadow-xl max-h-[200px]">
-                            {commandes.length > 0 ? (
-                              commandes.map((commande) => (
-                                <SelectItem
-                                  key={commande.id}
-                                  value={commande.id}
-                                  className="hover:bg-indigo-50 focus:bg-indigo-50 cursor-pointer py-3 px-4 transition-colors"
-                                >
-                                  <div className="flex items-start gap-3">
-                                    <div className="w-8 h-8 bg-gradient-to-r from-purple-400 to-purple-600 rounded-lg flex items-center justify-center shadow-sm">
-                                      <span className="text-white font-bold text-xs">
-                                        {commande.etapeCommande === 'VERIFIER' ? '✓' : '?'}
-                                      </span>
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                      <div className="font-semibold text-gray-900 truncate">
-                                        {commande.client?.nom || commande.clientEntreprise?.nom_entreprise || 'Client inconnu'}
-                                      </div>
-                                      <div className="grid grid-cols-1 gap-1 mt-1 text-xs text-gray-600">
-                                        <div className="flex items-center gap-2">
-                                          <span className="font-medium">Modèle:</span>
-                                          <span>{commande.voitureModel?.model || 'N/A'}</span>
-                                        </div>
-                                        <div className="flex items-center gap-2">
-                                          <span className="font-medium">Spécifications:</span>
-                                          <span>{commande.nbr_portes} portes - {commande.couleur}</span>
-                                        </div>
-                                      </div>
-                                    </div>
-                                  </div>
-                                </SelectItem>
-                              ))
-                            ) : (
-                              <div className="py-6 text-center text-gray-500">
-                                <div className="text-2xl mb-2">📋</div>
-                                <p className="font-medium">Aucune commande vérifiée</p>
-                                <p className="text-sm text-gray-400 mt-1">
-                                  Les commandes doivent être vérifiées avant le montage
-                                </p>
-                              </div>
-                            )}
-                          </SelectContent>
-                        </Select>
-                        {ordreMontageErrors.commande && (
-                          <p className="text-sm text-red-600 flex items-center gap-1">
-                            <span className="text-red-500">⚠</span> {ordreMontageErrors.commande}
-                          </p>
-                        )}
-                        <p className="text-xs text-gray-500 ml-4 flex items-center gap-1">
-                          <span className="text-indigo-500">💡</span> Seules les commandes avec l&apos;étape &quot;VERIFIER&quot; sont affichées
-                        </p>
-                      </div>
-
-                      {selectedCommande && (
-                        <div className="space-y-2">
-                          <Label htmlFor="part-list-version">Version de liste de pièces</Label>
-                          <select id="part-list-version" value={selectedPartListVersion} onChange={(event) => setSelectedPartListVersion(event.target.value)} className="w-full rounded-md border border-gray-300 bg-white p-2">
-                            <option value="">Sans version (réservation impossible)</option>
-                            {partListVersions.map((item) => <option key={item.id} value={item.id}>Version {item.version} · {item.count} pièce(s)</option>)}
-                          </select>
-                          {versionMessage && <p className="text-sm text-amber-700">{versionMessage}</p>}
-                        </div>
-                      )}
-
-                      {/* Selection Summary */}
-                      {selectedChassis && selectedCommande && (
-                        <div className="bg-gradient-to-r from-indigo-50 to-purple-50 border border-indigo-200 rounded-lg p-4">
-                          <div className="flex items-center gap-2 mb-2">
-                            <div className="w-4 h-4 bg-green-500 rounded-full flex items-center justify-center">
-                              <span className="text-white text-xs">✓</span>
-                            </div>
-                            <span className="font-semibold text-indigo-900">Sélection confirmée</span>
-                          </div>
-                          <div className="text-sm text-indigo-700 space-y-1">
-                            <div>Châssis: <span className="font-medium">
-                              {disponibleChassis.find(c => c.id === selectedChassis)?.chassisNumber}
-                            </span></div>
-                            <div>Commande: <span className="font-medium">
-                              {commandes.find(c => c.id === selectedCommande)?.client?.nom ||
-                               commandes.find(c => c.id === selectedCommande)?.clientEntreprise?.nom_entreprise ||
-                               'Client inconnu'}
-                            </span></div>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Form Actions - Enhanced */}
-                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-3 pt-6 border-t border-gray-100">
-                        <div className="flex gap-3 w-full sm:w-auto">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => {
-                              if (hasOrdreMontageUnsavedChanges && !isOrdreMontageSubmitting) {
-                                const confirmClose = window.confirm(
-                                  "Vous avez des modifications non enregistrées. Voulez-vous vraiment annuler ?"
-                                );
-                                if (!confirmClose) return;
-                              }
-                              setOrdreMontageOpen(false);
-                              resetOrdreMontageForm();
-                            }}
-                            className="flex-1 sm:flex-none px-6 py-3 h-12 border-2 border-gray-200 hover:border-gray-300 hover:bg-gray-50 transition-all duration-200 focus:ring-2 focus:ring-gray-500/20"
-                            disabled={isOrdreMontageSubmitting}
-                          >
-                            <span className="font-medium">Annuler</span>
-                          </Button>
-
-                          <Button
-                            type="submit"
-                            disabled={isOrdreMontageSubmitting || !selectedChassis || !selectedCommande}
-                            className="flex-1 sm:flex-none px-8 py-3 h-12 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 disabled:from-gray-400 disabled:to-gray-500 text-white shadow-lg hover:shadow-xl transition-all duration-200 transform hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none disabled:shadow-none focus:ring-4 focus:ring-indigo-500/30 focus:outline-none"
-                          >
-                            {isOrdreMontageSubmitting ? (
-                              <div className="flex items-center justify-center gap-2">
-                                <Loader2 className="h-5 w-5 animate-spin" />
-                                <span className="font-medium">Association en cours...</span>
-                              </div>
-                            ) : (
-                              <div className="flex items-center justify-center gap-2">
-                                <Settings className="h-5 w-5" />
-                                <span className="font-medium">Créer l&apos;Ordre de Montage</span>
-                              </div>
-                            )}
-                          </Button>
-                        </div>
-                      </div>
-                    </form>
-                  </div>
+                  <TransmissionForm onClose={() => setOrdreMontageOpen(false)} onSuccess={refreshAfterTransmission} onBusyChange={setOrdreMontageBusy} />
                 </DialogContent>
               </Dialog>
+              <div className="mt-5 space-y-2">
+                <h3 className="font-semibold text-indigo-900">Ordres transmis ({transmittedOrders.length})</h3>
+                {transmittedOrders.slice(0, 10).map(order => (
+                  <div key={order.id} className="rounded-lg border border-indigo-100 bg-indigo-50/50 p-3 text-sm">
+                    <div className="font-medium">{order.Voiture.VoitureModel?.model ?? 'Modèle non renseigné'} · {order.NumeroChassis.chassisNumber}</div>
+                    <div className="text-gray-600">Commande {order.Commande.id} · {order.partListVersion ? `Composition v${order.partListVersion.version}` : 'Sans composition'}</div>
+                  </div>
+                ))}
+              </div>
             </CardContent>
           </Card>
 
@@ -1167,7 +773,7 @@ const OrdreMontagePage = () => {
                 ) : filteredOccupiedChassis.length > 0 ? (
                   filteredOccupiedChassis.map((chassis) => {
                       // Get the first ordre montage (should typically be only one)
-                      const ordreMontage = chassis.ordreMontages[0]
+                      const ordreMontage = chassis.ordreMontages.find(order => order.ordreMontageFlag === 'CREER')
                       const voitureModel = ordreMontage?.voiture?.voitureModel?.model || 'N/A'
                       const clientName = ordreMontage?.commande?.client?.nom ||
                                        ordreMontage?.commande?.clientEntreprise?.nom_entreprise ||
@@ -1215,7 +821,8 @@ const OrdreMontagePage = () => {
                             </div>
                             <div className="ml-4 opacity-100 transition-all duration-300 transform group-hover:scale-105">
                               <Button
-                                onClick={() => handleCreateMontage(ordreMontage.id)}
+                                onClick={() => { if (ordreMontage) void handleCreateMontage(ordreMontage.id) }}
+                                disabled={!ordreMontage}
                                 size="sm"
                                 className="bg-gradient-to-r from-purple-500 to-purple-600 hover:from-purple-600 hover:to-purple-700 text-white shadow-md hover:shadow-lg transition-all duration-200 transform hover:scale-105 rounded-full px-4 py-2 text-xs font-medium"
                               >

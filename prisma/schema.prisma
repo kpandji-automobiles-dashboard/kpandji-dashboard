@@ -90,6 +90,7 @@ model User {
   updatedPieceReferences             PieceReference[]                    @relation("PieceReferenceUpdater")
   partSubmitted                      ModelPartListProposal[]             @relation("PartListProposalSubmitter")
   partDecided                        ModelPartListProposal[]             @relation("PartListProposalReviewer")
+  transmittedOrdresMontage           OrdreMontage[]                      @relation("OrdreMontageTransmitter")
 }
 
 model Message {
@@ -847,6 +848,9 @@ model OrdreMontage {
   Commande          Commande              @relation(fields: [commandeId], references: [id])
   NumeroChassis     NumeroChassis         @relation(fields: [numeroChassisId], references: [id])
   Voiture           Voiture               @relation(fields: [voitureId], references: [id])
+  transmittedById   String?
+  transmittedBy     User?                 @relation("OrdreMontageTransmitter", fields: [transmittedById], references: [id], onDelete: Restrict)
+  transmittedAt     DateTime?
 }
 
 model Paiement {
@@ -1375,17 +1379,17 @@ enum PieceReservationStatus {
 }
 
 model PieceReservation {
-  id               String                 @id @default(uuid())
+  id               String                       @id @default(uuid())
   ordreMontageId   String
-  ordreMontage     OrdreMontage           @relation(fields: [ordreMontageId], references: [id])
+  ordreMontage     OrdreMontage                 @relation(fields: [ordreMontageId], references: [id])
   pieceReferenceId String
-  pieceReference   PieceReference         @relation(fields: [pieceReferenceId], references: [id])
+  pieceReference   PieceReference               @relation(fields: [pieceReferenceId], references: [id])
   quantity         Int
-  status           PieceReservationStatus @default(ACTIVE)
+  status           PieceReservationStatus       @default(ACTIVE)
   createdById      String
-  createdBy        User                   @relation(fields: [createdById], references: [id])
-  createdAt        DateTime               @default(now())
-  updatedAt        DateTime               @updatedAt
+  createdBy        User                         @relation(fields: [createdById], references: [id])
+  createdAt        DateTime                     @default(now())
+  updatedAt        DateTime                     @updatedAt
   handoffs         PieceHandoff[]
   allocations      PieceReservationAllocation[]
 
@@ -1425,16 +1429,16 @@ enum PieceReservationAllocationStatus {
 
 // Pièces physiques affectées avant leur remise à l'équipe.
 model PieceReservationAllocation {
-  id          String       @id @default(uuid())
+  id            String                           @id @default(uuid())
   reservationId String
-  reservation PieceReservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
-  equipeId    String
-  equipe      Equipe        @relation(fields: [equipeId], references: [id], onDelete: Restrict)
-  sparePartId String
-  sparePart   SparePart    @relation(fields: [sparePartId], references: [id], onDelete: Restrict)
-  quantity    Int
-  status      PieceReservationAllocationStatus @default(ACTIVE)
-  createdAt   DateTime     @default(now())
+  reservation   PieceReservation                 @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  equipeId      String
+  equipe        Equipe                           @relation(fields: [equipeId], references: [id], onDelete: Restrict)
+  sparePartId   String
+  sparePart     SparePart                        @relation(fields: [sparePartId], references: [id], onDelete: Restrict)
+  quantity      Int
+  status        PieceReservationAllocationStatus @default(ACTIVE)
+  createdAt     DateTime                         @default(now())
 
   @@unique([reservationId, sparePartId])
   @@index([sparePartId])
