@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { toast } from 'sonner'
 import AssociateComposition from './AssociateComposition'
+import OrderLifecycle from './OrderLifecycle'
 import { Play, Car, User, Hash, Clock, CheckCircle, AlertCircle, Settings, Wrench, Palette, Zap, Cog, Calendar} from 'lucide-react'
 
 interface OrdreMontage {
@@ -55,6 +56,7 @@ interface Montage {
 
 const Page = () => {
   const [ordreMontages, setOrdreMontages] = useState<OrdreMontage[]>([])
+  const [allActiveOrders, setAllActiveOrders] = useState<OrdreMontage[]>([])
   const [montages, setMontages] = useState<Montage[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -65,7 +67,7 @@ const Page = () => {
   const fetchData = async () => {
     try {
       const [ordreRes, montageRes] = await Promise.all([
-        fetch('/api/ordre-montage'),
+        fetch('/api/ordre-montage?scope=active'),
         fetch('/api/montage')
       ])
       
@@ -73,7 +75,9 @@ const Page = () => {
       const ordreData = await ordreRes.json()
       const montageData = await montageRes.json()
       
-      setOrdreMontages(Array.isArray(ordreData) ? ordreData : [])
+      const activeOrders: OrdreMontage[] = Array.isArray(ordreData) ? ordreData : []
+      setAllActiveOrders(activeOrders)
+      setOrdreMontages(activeOrders.filter(order => order.ordreMontageFlag === 'VALIDE'))
       setMontages(Array.isArray(montageData) ? montageData : [])
       return true
     } catch (error) {
@@ -137,7 +141,7 @@ const Page = () => {
     if (!Array.isArray(montages)) {
       return {}
     }
-    return montages.filter(montage => montage.etapeMontage !== 'VALIDE' && montage.etapeMontage !== 'CREATION').reduce((acc, montage) => {
+    return montages.filter(montage => !['VALIDE', 'CREATION', 'TERMINEE', 'ANNULE'].includes(montage.etapeMontage)).reduce((acc, montage) => {
       if (!acc[montage.etapeMontage]) {
         acc[montage.etapeMontage] = []
       }
@@ -184,13 +188,19 @@ const Page = () => {
                   <div className="text-sm text-gray-500">Ordres validés</div>
                 </div>
                 <div className="text-center">
-                  <div className="text-2xl font-bold text-indigo-600">{montages.filter(m => m.etapeMontage !== 'VALIDE' && m.etapeMontage !== 'CREATION').length}</div>
+                  <div className="text-2xl font-bold text-indigo-600">{montages.filter(m => !['VALIDE', 'CREATION', 'TERMINEE', 'ANNULE'].includes(m.etapeMontage)).length}</div>
                   <div className="text-sm text-gray-500">Montages actifs</div>
                 </div>
               </div>
             </div>
           </div>
         </div>
+
+        <OrderLifecycle
+          activeOrders={allActiveOrders.map(order => ({ id: order.id, ordreMontageFlag: order.ordreMontageFlag,
+            vin: order.NumeroChassis.chassisNumber, model: order.Voiture.VoitureModel?.model ?? '' }))}
+          onChanged={fetchData}
+        />
 
         {/* Enhanced Ordre Montage Section */}
         {ordreMontages.length > 0 && (
@@ -381,6 +391,17 @@ const Page = () => {
             </Card>
           )}
         </div>
+        <Card className="bg-white/90">
+          <CardHeader><CardTitle>Montages terminés</CardTitle></CardHeader>
+          <CardContent className="space-y-2">
+            {montages.filter(m => m.etapeMontage === 'TERMINEE').length === 0
+              ? <p>Aucun montage terminé.</p>
+              : montages.filter(m => m.etapeMontage === 'TERMINEE').map((m, index) =>
+                  <div key={`${m.ordreMontageId ?? m.no_chassis}-${index}`} className="rounded-lg border p-3">
+                    {m.Commande_Montage_commandeIdToCommande?.VoitureModel?.model ?? 'Modèle non renseigné'} · Ordre {m.ordreMontageId ?? 'Non renseigné'}
+                  </div>)}
+          </CardContent>
+        </Card>
       </div>
     </div>
   )

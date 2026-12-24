@@ -8,13 +8,17 @@ class TransmissionError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
-    if (!(await getActiveRoleUser([UserRole.CHEFUSINE, UserRole.MANAGER]))) {
+    const actor = await getActiveRoleUser([UserRole.CHEFUSINE, UserRole.MANAGER]);
+    if (!actor) {
       return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
     }
+    const activeScope = new URL(request.url).searchParams.get("scope") === "active";
+    if (activeScope && actor.role !== UserRole.CHEFUSINE)
+      return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
     const orders = await prisma.ordreMontage.findMany({
-      where: { ordreMontageFlag: "VALIDE" },
+      where: { ordreMontageFlag: activeScope ? { in: ["CREER", "VALIDE", "EXECUTION", "VERIFICATION", "CORRECTION"] } : "VALIDE" },
       include: {
         NumeroChassis: true,
         Commande: { select: {
@@ -59,7 +63,10 @@ export async function POST(request: NextRequest) {
         if (commande.etapeCommande !== "VERIFIER" && commande.etapeCommande !== "MONTAGE") {
           throw new TransmissionError("Commande non prête pour le montage", 409);
         }
-        if (!commande.voitureModelId || !(await tx.voitureModel.findUnique({ where: { id: commande.voitureModelId }, select: { id: true } }))) {
+        const modele = commande.voitureModelId
+          ? await tx.voitureModel.findUnique({ where: { id: commande.voitureModelId }, select: { id: true, model: true } })
+          : null;
+        if (!modele) {
           throw new TransmissionError("Modèle introuvable", 400);
         }
         const voiture = commande.Voiture.find(v => v.voitureModelId === commande.voitureModelId);
@@ -67,7 +74,7 @@ export async function POST(request: NextRequest) {
         const chassis = await tx.numeroChassis.findUnique({ where: { id: input.numeroChassisId }, select: { id: true, chassisNumber: true, chassisFlag: true } });
         if (!chassis) throw new TransmissionError("Châssis introuvable", 404);
         if (!chassis.chassisNumber.trim() || chassis.chassisFlag !== "DISPONIBLE") throw new TransmissionError("VIN absent ou châssis indisponible", 409);
-        if (await tx.ordreMontage.findFirst({ where: { numeroChassisId: chassis.id }, select: { id: true } })) throw new TransmissionError("Châssis déjà associé à un ordre", 409);
+        if (await tx.ordreMontage.findFirst({ where: { numeroChassisId: chassis.id, ordreMontageFlag: { not: "ANNULE" } }, select: { id: true } })) throw new TransmissionError("Châssis déjà associé à un ordre actif", 409);
         if (input.partListVersionId) {
           const version = await tx.modelPartListVersion.findUnique({ where: { id: input.partListVersionId }, select: { voitureModelId: true } });
           if (!version || version.voitureModelId !== commande.voitureModelId) throw new TransmissionError("Version de composition incompatible", 400);
@@ -79,7 +86,14 @@ export async function POST(request: NextRequest) {
           id: crypto.randomUUID(), commandeId: commande.id, voitureId: voiture.id,
           numeroChassisId: chassis.id, partListVersionId: input.partListVersionId,
           ordreMontageFlag: "VALIDE", transmittedById: actor.id, transmittedAt: now, updatedAt: now,
+          vehicleModelIdSnapshot: modele.id, vehicleModelNameSnapshot: modele.model,
+          vinSnapshot: chassis.chassisNumber,
         } });
+        const holder = await tx.numeroChassis.updateMany({
+          where: { id: chassis.id, chassisFlag: "OCCUPE", currentOrdreMontageId: null },
+          data: { currentOrdreMontageId: order.id },
+        });
+        if (holder.count !== 1) throw new TransmissionError("Détenteur du VIN incohérent", 409);
         await tx.montage.create({ data: {
           commandeId: commande.id, ordreMontageId: order.id, no_chassis: order.id,
           etapeMontage: "VALIDE",

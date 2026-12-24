@@ -52,6 +52,7 @@ const MONTAGE_LABELS: Record<EtapeMontage, string> = {
   VERIFICATION: "Vérification",
   CORRECTION: "Correction",
   TERMINEE: "Terminé",
+  ANNULE: "Annulé",
 };
 
 function buildMonthlyKeys(months: number) {
@@ -69,8 +70,13 @@ function buildMonthlyKeys(months: number) {
     const start = new Date(d.getFullYear(), d.getMonth(), 1);
     const end = new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59, 999);
     const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    const monthLabel = d.toLocaleDateString("fr-FR", { month: "short", year: "numeric" });
-    const monthShort = d.toLocaleDateString("fr-FR", { month: "short" }).replace(".", "");
+    const monthLabel = d.toLocaleDateString("fr-FR", {
+      month: "short",
+      year: "numeric",
+    });
+    const monthShort = d
+      .toLocaleDateString("fr-FR", { month: "short" })
+      .replace(".", "");
     result.push({ monthKey, monthLabel, monthShort, start, end });
   }
 
@@ -132,15 +138,25 @@ export async function getManagerDashboard(): Promise<{
       conteneursForTrend,
       montagesTerminesForTrend,
     ] = await Promise.all([
-      prisma.conteneur.count({ where: { etapeConteneur: EtapeConteneur.CHARGE } }),
-      prisma.conteneur.count({ where: { etapeConteneur: { in: transitSteps } } }),
-      prisma.conteneur.count({ where: { etapeConteneur: { in: arrivedSteps } } }),
-      prisma.conteneur.count({ where: { etapeConteneur: EtapeConteneur.EN_ATTENTE } }),
+      prisma.conteneur.count({
+        where: { etapeConteneur: EtapeConteneur.CHARGE },
+      }),
+      prisma.conteneur.count({
+        where: { etapeConteneur: { in: transitSteps } },
+      }),
+      prisma.conteneur.count({
+        where: { etapeConteneur: { in: arrivedSteps } },
+      }),
+      prisma.conteneur.count({
+        where: { etapeConteneur: EtapeConteneur.EN_ATTENTE },
+      }),
       prisma.commande.count(),
       prisma.agenda.count({
         where: { date: { gte: startOfDay, lte: endOfDay } },
       }),
-      prisma.montage.count({ where: { etapeMontage: { in: activeMontageSteps } } }),
+      prisma.montage.count({
+        where: { etapeMontage: { in: activeMontageSteps } },
+      }),
       prisma.commande.count({ where: { commandeFlag: "DISPONIBLE" } }),
       prisma.commande.count({ where: { commandeFlag: "VENDUE" } }),
       prisma.montage.groupBy({
@@ -189,13 +205,13 @@ export async function getManagerDashboard(): Promise<{
       monthLabel: m.monthLabel,
       monthShort: m.monthShort,
       commandes: commandesForTrend.filter(
-        (c) => c.createdAt >= m.start && c.createdAt <= m.end
+        (c) => c.createdAt >= m.start && c.createdAt <= m.end,
       ).length,
       conteneurs: conteneursForTrend.filter(
-        (c) => c.createdAt >= m.start && c.createdAt <= m.end
+        (c) => c.createdAt >= m.start && c.createdAt <= m.end,
       ).length,
       montagesTermines: montagesTerminesForTrend.filter(
-        (c) => c.updatedAt >= m.start && c.updatedAt <= m.end
+        (c) => c.updatedAt >= m.start && c.updatedAt <= m.end,
       ).length,
     }));
 

@@ -91,6 +91,7 @@ model User {
   partSubmitted                      ModelPartListProposal[]             @relation("PartListProposalSubmitter")
   partDecided                        ModelPartListProposal[]             @relation("PartListProposalReviewer")
   transmittedOrdresMontage           OrdreMontage[]                      @relation("OrdreMontageTransmitter")
+  cancelledOrdresMontage             OrdreMontage[]                      @relation("OrdreMontageCanceller")
 }
 
 model Message {
@@ -812,6 +813,8 @@ model MontageSparePartAttribution {
 
 model NumeroChassis {
   id              String         @id
+  currentOrdreMontageId String? @unique
+  currentOrdreMontage OrdreMontage? @relation("CurrentVinHolder", fields: [currentOrdreMontageId], references: [id], onDelete: Restrict)
   chassisNumber   String         @unique
   motorisation    Motorisation
   numeroConteneur String
@@ -832,25 +835,36 @@ model NumeroEntreeCaisse {
 }
 
 model OrdreMontage {
-  id                String                @id
-  createdAt         DateTime              @default(now())
-  updatedAt         DateTime
-  commandeId        String
-  voitureId         String
-  numeroChassisId   String
-  ordreMontageFlag  OrdreMontageFlag      @default(CREER)
-  partListVersionId String?
-  partListVersion   ModelPartListVersion? @relation(fields: [partListVersionId], references: [id])
-  pieceReservations PieceReservation[]
-  equipesAffectees  Equipe[]
-  Attribution       Attribution[]
-  Montage           Montage[]
-  Commande          Commande              @relation(fields: [commandeId], references: [id])
-  NumeroChassis     NumeroChassis         @relation(fields: [numeroChassisId], references: [id])
-  Voiture           Voiture               @relation(fields: [voitureId], references: [id])
-  transmittedById   String?
-  transmittedBy     User?                 @relation("OrdreMontageTransmitter", fields: [transmittedById], references: [id], onDelete: Restrict)
-  transmittedAt     DateTime?
+  id                       String                @id
+  heldVin NumeroChassis? @relation("CurrentVinHolder")
+  createdAt                DateTime              @default(now())
+  updatedAt                DateTime
+  commandeId               String
+  voitureId                String
+  numeroChassisId          String
+  ordreMontageFlag         OrdreMontageFlag      @default(CREER)
+  partListVersionId        String?
+  partListVersion          ModelPartListVersion? @relation(fields: [partListVersionId], references: [id])
+  pieceReservations        PieceReservation[]
+  equipesAffectees         Equipe[]
+  Attribution              Attribution[]
+  Montage                  Montage[]
+  Commande                 Commande              @relation(fields: [commandeId], references: [id])
+  NumeroChassis            NumeroChassis         @relation(fields: [numeroChassisId], references: [id])
+  Voiture                  Voiture               @relation(fields: [voitureId], references: [id])
+  transmittedById          String?
+  transmittedBy            User?                 @relation("OrdreMontageTransmitter", fields: [transmittedById], references: [id], onDelete: Restrict)
+  transmittedAt            DateTime?
+  cancelledAt              DateTime?
+  cancellationReason       String?
+  cancelledById            String?
+  cancelledBy              User?                 @relation("OrdreMontageCanceller", fields: [cancelledById], references: [id], onDelete: Restrict)
+  replacesOrdreMontageId   String?               @unique
+  replacesOrdreMontage     OrdreMontage?         @relation("OrdreMontageReplacement", fields: [replacesOrdreMontageId], references: [id], onDelete: Restrict)
+  replacementOrdreMontage  OrdreMontage?         @relation("OrdreMontageReplacement")
+  vehicleModelIdSnapshot   String?
+  vehicleModelNameSnapshot String?
+  vinSnapshot              String?
 }
 
 model Paiement {
@@ -1376,6 +1390,7 @@ enum PieceReservationStatus {
   ACTIVE
   RELEASED
   CONSUMED
+  REGULARIZED
 }
 
 model PieceReservation {
@@ -1392,6 +1407,8 @@ model PieceReservation {
   updatedAt        DateTime                     @updatedAt
   handoffs         PieceHandoff[]
   allocations      PieceReservationAllocation[]
+  releasedQuantity Int                          @default(0)
+  consumedQuantity Int                          @default(0)
 
   @@unique([ordreMontageId, pieceReferenceId])
   @@index([pieceReferenceId, status])
@@ -1425,20 +1442,24 @@ enum PieceReservationAllocationStatus {
   ACTIVE
   RETURNED
   CONSUMED
+  REGULARIZED
+  CANCELLED
 }
 
 // Pièces physiques affectées avant leur remise à l'équipe.
 model PieceReservationAllocation {
-  id            String                           @id @default(uuid())
-  reservationId String
-  reservation   PieceReservation                 @relation(fields: [reservationId], references: [id], onDelete: Restrict)
-  equipeId      String
-  equipe        Equipe                           @relation(fields: [equipeId], references: [id], onDelete: Restrict)
-  sparePartId   String
-  sparePart     SparePart                        @relation(fields: [sparePartId], references: [id], onDelete: Restrict)
-  quantity      Int
-  status        PieceReservationAllocationStatus @default(ACTIVE)
-  createdAt     DateTime                         @default(now())
+  id               String                           @id @default(uuid())
+  reservationId    String
+  reservation      PieceReservation                 @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  equipeId         String
+  equipe           Equipe                           @relation(fields: [equipeId], references: [id], onDelete: Restrict)
+  sparePartId      String
+  sparePart        SparePart                        @relation(fields: [sparePartId], references: [id], onDelete: Restrict)
+  quantity         Int
+  status           PieceReservationAllocationStatus @default(ACTIVE)
+  createdAt        DateTime                         @default(now())
+  returnedQuantity Int                              @default(0)
+  consumedQuantity Int                              @default(0)
 
   @@unique([reservationId, sparePartId])
   @@index([sparePartId])
@@ -3601,6 +3622,7 @@ enum EtapeMontage {
   VERIFICATION
   CORRECTION
   TERMINEE
+  ANNULE
 }
 
 enum EtapeSparePart {
@@ -3660,6 +3682,7 @@ enum OrdreMontageFlag {
   CORRECTION
   TERMINEE
   VALIDE
+  ANNULE
 }
 
 enum Qualite {

@@ -18,4 +18,27 @@ export const transmitOrdresMontageSchema = z.object({
   }),
 }).strict();
 
+export const cancelOrdreMontageSchema = z.object({
+  ordreMontageId : z.string().trim().min(1, "L'indentifiant de l'ordre est requis"),
+  cancellationReason : z.string().trim().min(1, "Le motif d'annulation est requis.")
+}).strict()
+
+export const replaceOrdreMontageSchema = z.object({
+  replacesOrdreMontageId : z.string().trim().min(1, "L'identifiant de l'ordre à remplacer est requis."),
+  numeroChassisId : z.string().trim().min(1, "Le numéro de châssis est requis."),
+  voitureModelId : z.string().trim().min(1, "Le modèle du véhicule est requis."),
+  partListVersionId : z.string().trim().min(1).optional()
+}).strict()
+
+export const releaseCancelledOrdreVinSchema = z.object({
+  ordreMontageId : z.string().trim().min(1, "L'identifiant de l'ordre est requis."),
+  physicalAvailabilityConfirmed: z.literal(true),
+}).strict()
+
 export type TransmitOrdresMontageInput = z.infer<typeof transmitOrdresMontageSchema>;
+
+export type CancelOrdreMontageInput = z.infer<typeof cancelOrdreMontageSchema>;
+
+export type ReplaceOrdreMontageInput = z.infer<typeof replaceOrdreMontageSchema>;
+
+export type ReleaseCancelledOrdreVinInput = z.infer<typeof releaseCancelledOrdreVinSchema>;

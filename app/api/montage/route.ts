@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
         where: { id: parsed.data.ordreMontageId },
         select: { id: true, commandeId: true, voitureId: true, ordreMontageFlag: true,
           Montage: { select: { id: true }, take: 1 },
-          NumeroChassis: { select: { chassisNumber: true, chassisFlag: true } },
+          NumeroChassis: { select: { chassisNumber: true, chassisFlag: true, currentOrdreMontageId: true } },
           Voiture: { select: { voitureModelId: true } },
           Commande: { select: { etapeCommande: true, voitureModelId: true } },
         },
@@ -59,6 +59,7 @@ export async function POST(request: NextRequest) {
         return { status: 409, error: "Montage déjà créé pour cet ordre" };
       }
       if (!order.NumeroChassis.chassisNumber.trim() || order.NumeroChassis.chassisFlag !== "OCCUPE" ||
+          order.NumeroChassis.currentOrdreMontageId !== order.id ||
           !order.Voiture.voitureModelId || order.Voiture.voitureModelId !== order.Commande.voitureModelId ||
           (order.Commande.etapeCommande !== "VERIFIER" && order.Commande.etapeCommande !== "MONTAGE")) {
         return { status: 409, error: "Ancien ordre incohérent ou non prêt" };

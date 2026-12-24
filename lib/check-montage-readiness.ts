@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { getRemainingReservedQuantity, getRemainingAllocatedQuantity } from "./piece-quantity";
 
 import {
   evaluateMontageReadiness,
@@ -12,7 +13,8 @@ export type CheckMontageReadinessResult =
       reason: "RECEPTION_NON_CONFIRMEE";
       issues: [];
       pieceReferenceId: string;
-    };
+    }
+  | { ready: false; reason: "ANCESTRE_NON_REGULARISE"; issues: [] };
 
 export async function checkMontageReadiness(
   ordreMontageId: string,
@@ -28,6 +30,7 @@ export async function checkMontageReadiness(
       voitureId: true,
       id: true,
       commandeId: true,
+      replacesOrdreMontageId: true,
       Voiture: {
         select: {
           voitureModelId: true,
@@ -50,12 +53,36 @@ export async function checkMontageReadiness(
 
   // Vérification de son existence
 
-  if (!ordre) {
+  if (!ordre || ordre.ordreMontageFlag === "ANNULE") {
     return {
       ready: false,
       reason: "DONNEES_INVALIDES",
       issues: [],
     };
+  }
+
+  const visited = new Set<string>([ordre.id]);
+  let ancestorId = ordre.replacesOrdreMontageId;
+  while (ancestorId) {
+    if (visited.has(ancestorId))
+      return { ready: false, reason: "DONNEES_INVALIDES", issues: [] };
+    visited.add(ancestorId);
+    const ancestor = await prisma.ordreMontage.findUnique({
+      where: { id: ancestorId },
+      select: { ordreMontageFlag: true, replacesOrdreMontageId: true,
+        pieceReservations: { select: { quantity: true, releasedQuantity: true, consumedQuantity: true,
+          allocations: { select: { status: true, quantity: true, returnedQuantity: true, consumedQuantity: true } },
+        } },
+      },
+    });
+    if (!ancestor || ancestor.ordreMontageFlag !== "ANNULE")
+      return { ready: false, reason: "DONNEES_INVALIDES", issues: [] };
+    if (ancestor.pieceReservations.some((reservation) =>
+      getRemainingReservedQuantity(reservation) !== 0 ||
+      reservation.allocations.some((allocation) =>
+        allocation.status === "ACTIVE" && getRemainingAllocatedQuantity(allocation) !== 0)))
+      return { ready: false, reason: "ANCESTRE_NON_REGULARISE", issues: [] };
+    ancestorId = ancestor.replacesOrdreMontageId;
   }
 
   // Vérification de sa liste de pièces
@@ -102,6 +129,8 @@ export async function checkMontageReadiness(
       pieceReferenceId: true,
       quantity: true,
       ordreMontageId: true,
+      releasedQuantity: true,
+      consumedQuantity: true,
     },
   });
 
@@ -113,13 +142,21 @@ export async function checkMontageReadiness(
     onHandQuantity: stock.quantity,
   }));
 
+  const remainingReservations = reservations.map((reservation) => ({
+    ...reservation,
+    quantity: getRemainingReservedQuantity(reservation),
+  }));
+  if (remainingReservations.some((reservation) => !Number.isSafeInteger(reservation.quantity) || reservation.quantity <= 0)) {
+    return { ready: false, reason: "DONNEES_INVALIDES", issues: [] };
+  }
+
   const result = evaluateMontageReadiness({
     orderId: ordre.commandeId,
     ordreMontageId: ordre.id,
     listVersionId: ordre.partListVersion.id,
     requirements: ordre.partListVersion.partLines,
     stocks: formattedStocks,
-    reservations: reservations,
+    reservations: remainingReservations,
   });
 
   // Vérification du résultat de l'évaluation
@@ -163,7 +200,9 @@ export async function checkMontageReadiness(
 
     if (
       !handoff ||
-      handoff.quantity !== reservation.quantity ||
+      handoff.quantity !== getRemainingReservedQuantity(reservation) ||
+      reservation.releasedQuantity !== 0 ||
+      reservation.consumedQuantity !== 0 ||
       handoff.equipe.ordreMontageId !== ordre.id ||
       handoff.status !== "RECUE"
     ) {

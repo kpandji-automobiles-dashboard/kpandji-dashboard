@@ -43,6 +43,9 @@ function loadTypeScript(filename, dependencies = {}) {
 const businessLogic = loadTypeScript(
   path.resolve(__dirname, "../lib/montage-readiness.ts"),
 );
+const pieceQuantity = loadTypeScript(
+  path.resolve(__dirname, "../lib/piece-quantity.ts"),
+);
 
 // Création de données valides pour chaque test
 function createFixture() {
@@ -82,6 +85,8 @@ function createFixture() {
         pieceReferenceId: "frein",
         ordreMontageId: "ordre-1",
         quantity: 2,
+        releasedQuantity: 0,
+        consumedQuantity: 0,
       },
     ],
 
@@ -149,6 +154,7 @@ function createContext(fixture = createFixture()) {
       "./prisma": { prisma },
       "./montage-readiness": businessLogic,
       "@/lib/montage-readiness": businessLogic,
+      "./piece-quantity": pieceQuantity,
     },
   );
 
@@ -300,6 +306,8 @@ test("réservations concurrentes supérieures au stock", async () => {
     pieceReferenceId: "frein",
     ordreMontageId: "ordre-2",
     quantity: 3,
+    releasedQuantity: 0,
+    consumedQuantity: 0,
   });
 
   const { run } = createContext(fixture);
@@ -428,6 +436,8 @@ test("remise d'un autre ordre non nécessaire", async () => {
     pieceReferenceId: "frein",
     ordreMontageId: "ordre-2",
     quantity: 1,
+    releasedQuantity: 0,
+    consumedQuantity: 0,
   });
 
   const { run, calls } = createContext(fixture);
@@ -459,6 +469,8 @@ test("une seule pièce non réceptionnée bloque tout le montage", async () => {
     pieceReferenceId: "roue",
     ordreMontageId: "ordre-1",
     quantity: 4,
+    releasedQuantity: 0,
+    consumedQuantity: 0,
   });
 
   const { run } = createContext(fixture);
@@ -558,6 +570,8 @@ test("plusieurs références correctement réceptionnées", async () => {
     pieceReferenceId: "roue",
     ordreMontageId: "ordre-1",
     quantity: 4,
+    releasedQuantity: 0,
+    consumedQuantity: 0,
   });
 
   fixture.handoffs.push({

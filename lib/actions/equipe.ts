@@ -2,7 +2,10 @@
 
 import { prisma } from "../prisma";
 import { revalidatePath } from "next/cache";
-import { Qualite } from "@prisma/client";
+import { Prisma, Qualite } from "@prisma/client";
+import { UserRole } from "@prisma/client";
+import { getActiveRoleUser } from "@/lib/require-active-role";
+import { lockMontageOrderForMutation, lockTeamOrderForMutation } from "@/lib/team-order-guard";
 
 export async function createEquipe(data: {
   nomEquipe: string;
@@ -12,8 +15,11 @@ export async function createEquipe(data: {
   activite: string;
   montageId?: string;
 }) {
+  if (!(await getActiveRoleUser([UserRole.CHEFUSINE]))) return { success: false, error: "Accès refusé" };
   try {
-    const equipe = await prisma.equipe.create({
+    const equipe = await prisma.$transaction(async (tx) => {
+      if (data.montageId) await lockMontageOrderForMutation(tx, data.montageId);
+      return tx.equipe.create({
       data: {
         nomEquipe: data.nomEquipe,
         mission: data.mission,
@@ -30,7 +36,8 @@ export async function createEquipe(data: {
           },
         },
       },
-    });
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     // Remap for frontend compatibility
     const serializedEquipe = {
@@ -114,8 +121,11 @@ export async function addMemberToEquipe(
   qualite: Qualite,
   fonction: string,
 ) {
+  if (!(await getActiveRoleUser([UserRole.CHEFUSINE]))) return { success: false, error: "Accès refusé" };
   try {
-    const membre = await prisma.equipeMembre.create({
+    const membre = await prisma.$transaction(async (tx) => {
+      await lockTeamOrderForMutation(tx, equipeId);
+      return tx.equipeMembre.create({
       data: {
         id: crypto.randomUUID(),
         equipeId,
@@ -127,7 +137,8 @@ export async function addMemberToEquipe(
       include: {
         Employee: true,
       },
-    });
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     // Remap for frontend compatibility
     const serializedMembre = {
@@ -144,10 +155,14 @@ export async function addMemberToEquipe(
 }
 
 export async function removeMemberFromEquipe(membreId: string) {
+  if (!(await getActiveRoleUser([UserRole.CHEFUSINE]))) return { success: false, error: "Accès refusé" };
   try {
-    await prisma.equipeMembre.delete({
-      where: { id: membreId },
-    });
+    await prisma.$transaction(async (tx) => {
+      const membre = await tx.equipeMembre.findUnique({ where: { id: membreId }, select: { equipeId: true } });
+      if (!membre) throw new Error("Membre introuvable.");
+      await lockTeamOrderForMutation(tx, membre.equipeId);
+      await tx.equipeMembre.delete({ where: { id: membreId } });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     revalidatePath("/chefusine/equipe");
     return { success: true };
@@ -167,8 +182,11 @@ export async function updateEquipe(
     chefEquipeId?: string;
   },
 ) {
+  if (!(await getActiveRoleUser([UserRole.CHEFUSINE]))) return { success: false, error: "Accès refusé" };
   try {
-    const equipe = await prisma.equipe.update({
+    const equipe = await prisma.$transaction(async (tx) => {
+      await lockTeamOrderForMutation(tx, id);
+      return tx.equipe.update({
       where: { id },
       data,
       include: {
@@ -179,7 +197,8 @@ export async function updateEquipe(
           },
         },
       },
-    });
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     // Remap for frontend compatibility
     const serializedEquipe = {
@@ -200,10 +219,14 @@ export async function updateEquipe(
 }
 
 export async function deleteEquipe(id: string) {
+  if (!(await getActiveRoleUser([UserRole.CHEFUSINE]))) return { success: false, error: "Accès refusé" };
   try {
-    await prisma.equipe.delete({
-      where: { id },
-    });
+    await prisma.$transaction(async (tx) => {
+      const team = await lockTeamOrderForMutation(tx, id);
+      if (team.ordreMontageId || team.Montage?.ordreMontageId)
+        throw new Error("Une équipe liée à un ordre doit rester dans l'historique.");
+      await tx.equipe.delete({ where: { id } });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     revalidatePath("/chefusine/equipe");
     return { success: true };

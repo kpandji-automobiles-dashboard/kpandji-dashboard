@@ -246,6 +246,10 @@ export async function deleteEmployee(id: string) {
       };
     }
 
+    if (await prisma.equipeMembre.findFirst({ where: { employeeId: id }, select: { id: true } })) {
+      return { success: false, error: "Impossible de supprimer cet employé : son historique d'équipe doit être conservé." };
+    }
+
     await prisma.$transaction(async (tx) => {
       const testes = await tx.teste.findMany({
         where: { employeeId: id },
@@ -258,7 +262,6 @@ export async function deleteEmployee(id: string) {
         await tx.teste.deleteMany({ where: { employeeId: id } });
       }
 
-      await tx.equipeMembre.deleteMany({ where: { employeeId: id } });
       await tx.pointage.deleteMany({ where: { employeeId: id } });
       await tx.nomination_vote_Employee.deleteMany({ where: { employeeId: id } });
       await tx.permission.deleteMany({ where: { employeeId: id } });

@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
-import type { StatusEquipe } from '@prisma/client'
+import { Prisma, type StatusEquipe } from '@prisma/client'
+import { UserRole } from '@prisma/client'
+import { getActiveRoleUser } from '@/lib/require-active-role'
+import { lockMontageOrderForMutation } from '@/lib/team-order-guard'
 
 interface MembreInput {
   employeeId: string
@@ -9,6 +12,7 @@ interface MembreInput {
 }
 
 export async function GET(request: NextRequest) {
+  if (!(await getActiveRoleUser([UserRole.CHEFUSINE]))) return NextResponse.json({ error: 'Accès refusé' }, { status: 403 })
   try {
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
@@ -41,6 +45,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  if (!(await getActiveRoleUser([UserRole.CHEFUSINE]))) return NextResponse.json({ error: 'Accès refusé' }, { status: 403 })
   try {
     const body = await request.json()
     const { nomEquipe, mission, chefEquipeId, taches_accomplies, membres, montageId, activite } = body
@@ -52,7 +57,9 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const equipe = await prisma.equipe.create({
+    const equipe = await prisma.$transaction(async (tx) => {
+      if (montageId) await lockMontageOrderForMutation(tx, montageId)
+      return tx.equipe.create({
       data: {
         nomEquipe,
         mission: mission || '',
@@ -78,7 +85,8 @@ export async function POST(request: NextRequest) {
           }
         }
       }
-    })
+      })
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
 
     return NextResponse.json(equipe)
   } catch (error) {

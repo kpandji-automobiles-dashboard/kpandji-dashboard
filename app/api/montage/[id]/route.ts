@@ -1,44 +1,11 @@
-import { NextRequest, NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
+import { NextResponse } from "next/server";
+import { UserRole } from "@prisma/client";
+import { getActiveRoleUser } from "@/lib/require-active-role";
 
-export const dynamic = 'force-dynamic';
-
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const { etapeMontage } = await request.json()
-    const { id: montageId } = await params
-
-    if (!etapeMontage) {
-      return NextResponse.json({ error: 'Missing etapeMontage' }, { status: 400 })
-    }
-
-    // Update the montage and its associated commande
-    const updatedMontage = await prisma.montage.update({
-      where: { id: montageId },
-      data: {
-        etapeMontage,
-        Commande_Montage_commandeIdToCommande: {
-          update: {
-            etapeCommande: 'VALIDE'
-          }
-        }
-      },
-      include: {
-        Commande_Montage_commandeIdToCommande: {
-          include: {
-            Client: true,
-            VoitureModel: true
-          }
-        }
-      }
-    })
-
-    return NextResponse.json(updatedMontage)
-  } catch (error) {
-    console.error('Error updating montage:', error)
-    return NextResponse.json({ error: 'Failed to update montage' }, { status: 500 })
+export async function PATCH() {
+  if (!(await getActiveRoleUser([UserRole.CHEFUSINE]))) {
+    return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
   }
+  // Les transitions doivent passer par le futur workflow sécurisé de l'US-CU-05.
+  return NextResponse.json({ error: "Changement d'étape indisponible" }, { status: 409 });
 }
