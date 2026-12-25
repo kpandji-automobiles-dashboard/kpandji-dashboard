@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { toast } from 'sonner'
 import AssociateComposition from './AssociateComposition'
 import OrderLifecycle from './OrderLifecycle'
+import PieceOrderDesk from '@/components/pieces/PieceOrderDesk'
 import { Play, Car, User, Hash, Clock, CheckCircle, AlertCircle, Settings, Wrench, Palette, Zap, Cog, Calendar} from 'lucide-react'
 
 interface OrdreMontage {
@@ -201,6 +202,7 @@ const Page = () => {
             vin: order.NumeroChassis.chassisNumber, model: order.Voiture.VoitureModel?.model ?? '' }))}
           onChanged={fetchData}
         />
+        <PieceOrderDesk key={allActiveOrders.map((order) => `${order.id}:${order.ordreMontageFlag}`).join('|')} role="chefusine" />
 
         {/* Enhanced Ordre Montage Section */}
         {ordreMontages.length > 0 && (

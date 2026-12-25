@@ -9,6 +9,7 @@ import { getRemainingReservedQuantity } from "@/lib/piece-quantity";
 import { lockActiveOrder } from "@/lib/team-order-guard";
 
 type CancelResult = { success: true } | { success: false; error: string };
+class CancelOrdreRejected extends Error {}
 
 export async function cancelOrdreMontage(input: unknown): Promise<CancelResult> {
   const actor = await getActiveRoleUser([UserRole.CHEFUSINE]);
@@ -30,32 +31,33 @@ export async function cancelOrdreMontage(input: unknown): Promise<CancelResult> 
               allocations: {
                 include: { sparePart: { select: { etapeSparePart: true } } },
               },
+              releaseRequests: { where: { status: "PENDING" }, select: { id: true } },
             },
           },
         },
       });
       if (!order || !["CREER", "VALIDE", "EXECUTION", "VERIFICATION", "CORRECTION"].includes(order.ordreMontageFlag))
-        return { success: false, error: "Ordre absent ou annulation interdite à ce stade." };
+        throw new CancelOrdreRejected("Ordre absent ou annulation interdite à ce stade.");
       // Un rapprochement par no_chassis serait ambigu pour les anciens montages.
       if (order.Montage.length !== 1 || order.Montage[0].commandeId !== order.commandeId ||
           ["TERMINEE", "ANNULE"].includes(order.Montage[0].etapeMontage))
-        return { success: false, error: "Montage directement lié absent ou incohérent." };
+        throw new CancelOrdreRejected("Montage directement lié absent ou incohérent.");
 
       for (const reservation of order.pieceReservations) {
         const remaining = getRemainingReservedQuantity(reservation);
         if (!Number.isSafeInteger(remaining) || remaining < 0 ||
             (remaining > 0 && reservation.status !== "ACTIVE"))
-          return { success: false, error: "Réservation incohérente ; vérification nécessaire." };
+          throw new CancelOrdreRejected("Réservation incohérente ; vérification nécessaire.");
         // Une remise en attente peut déjà correspondre à une sortie physique.
         if (reservation.handoffs.length || remaining === 0) continue;
         if (reservation.consumedQuantity !== 0 ||
             reservation.allocations.some((allocation) =>
-              allocation.status !== "ACTIVE" || allocation.returnedQuantity !== 0 ||
+              !["ACTIVE", "CANCELLED"].includes(allocation.status) || allocation.returnedQuantity !== 0 ||
               allocation.consumedQuantity !== 0 || allocation.sparePart.etapeSparePart !== "RANGE"))
-          return { success: false, error: "Présence des pièces au magasin non établie." };
-        const allocated = reservation.allocations.reduce((sum, row) => sum + row.quantity, 0);
+          throw new CancelOrdreRejected("Présence des pièces au magasin non établie.");
+        const allocated = reservation.allocations.reduce((sum, row) => sum + (row.quantity - row.cancelledQuantity), 0);
         if (!Number.isSafeInteger(allocated) || allocated > remaining)
-          return { success: false, error: "Quantités allouées incohérentes." };
+          throw new CancelOrdreRejected("Quantités allouées incohérentes.");
       }
 
       const now = new Date();
@@ -80,9 +82,11 @@ export async function cancelOrdreMontage(input: unknown): Promise<CancelResult> 
         const remaining = getRemainingReservedQuantity(reservation);
         if (remaining === 0) continue;
         for (const allocation of reservation.allocations) {
+          if (allocation.status === "CANCELLED") continue;
           const changed = await tx.pieceReservationAllocation.updateMany({
-            where: { id: allocation.id, status: "ACTIVE", returnedQuantity: 0, consumedQuantity: 0 },
-            data: { status: "CANCELLED" },
+            where: { id: allocation.id, status: "ACTIVE", cancelledQuantity: allocation.cancelledQuantity,
+              returnedQuantity: 0, consumedQuantity: 0 },
+            data: { status: "CANCELLED", cancelledQuantity: allocation.quantity },
           });
           if (changed.count !== 1) throw new Error("Allocation modifiée simultanément.");
         }
@@ -92,10 +96,20 @@ export async function cancelOrdreMontage(input: unknown): Promise<CancelResult> 
           data: { releasedQuantity: reservation.quantity, status: "RELEASED" },
         });
         if (changed.count !== 1) throw new Error("Réservation modifiée simultanément.");
+        await tx.pieceReleaseRequest.updateMany({ where: { id: { in: reservation.releaseRequests.map((r) => r.id) },
+          status: "PENDING" }, data: { status: "CANCELLED", cancelledById: actor.id,
+          cancelledAt: now, cancellationReason: "Libération automatique à l'annulation de l'ordre." } });
+        await tx.pieceReservationMovement.create({ data: {
+          reservationId: reservation.id, type: "RELEASE", quantity: remaining,
+          actorId: actor.id, reason: parsed.data.cancellationReason,
+          allocations: { create: reservation.allocations.filter((a) => a.status === "ACTIVE")
+            .map((a) => ({ allocationId: a.id, quantity: a.quantity - a.cancelledQuantity })) },
+        } });
       }
       return { success: true };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   } catch (error) {
+    if (error instanceof CancelOrdreRejected) return { success: false, error: error.message };
     console.error("cancelOrdreMontage:", error);
     return { success: false, error: "Annulation impossible ou modification concurrente." };
   }

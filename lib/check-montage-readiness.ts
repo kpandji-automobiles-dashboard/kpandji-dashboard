@@ -71,7 +71,7 @@ export async function checkMontageReadiness(
       where: { id: ancestorId },
       select: { ordreMontageFlag: true, replacesOrdreMontageId: true,
         pieceReservations: { select: { quantity: true, releasedQuantity: true, consumedQuantity: true,
-          allocations: { select: { status: true, quantity: true, returnedQuantity: true, consumedQuantity: true } },
+          allocations: { select: { status: true, quantity: true, cancelledQuantity: true, returnedQuantity: true, consumedQuantity: true } },
         } },
       },
     });

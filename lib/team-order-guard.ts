@@ -35,3 +35,20 @@ export async function lockActiveOrder(tx: Prisma.TransactionClient, orderId: str
   if (updated.count !== 1)
     throw new TeamOrderBlocked("Ordre absent ou annulé.");
 }
+
+/** Sérialise une régularisation avec l'annulation et les opérations normales.
+ * Une régularisation peut viser un ordre ANNULE ; elle ne l'active jamais.
+ */
+export async function lockOrderForRegularization(tx: Prisma.TransactionClient, orderId: string) {
+  const updated = await tx.ordreMontage.updateMany({
+    where: { id: orderId },
+    data: { updatedAt: new Date() },
+  });
+  if (updated.count !== 1) throw new TeamOrderBlocked("Ordre introuvable.");
+  const order = await tx.ordreMontage.findUnique({
+    where: { id: orderId },
+    select: { id: true, ordreMontageFlag: true },
+  });
+  if (!order) throw new TeamOrderBlocked("Ordre introuvable.");
+  return order;
+}

@@ -151,6 +151,7 @@ export async function deliverReservedPieces(
                   equipeId: true,
                   quantity: true,
                   returnedQuantity: true,
+                  cancelledQuantity: true,
                   consumedQuantity: true,
                 },
               },
@@ -185,7 +186,6 @@ export async function deliverReservedPieces(
           team?.ordreMontageId !== reservation.ordreMontageId ||
           !team.chefUser?.isActive ||
           team.chefUser.role !== UserRole.CHEFEQUIPE ||
-          reservation.releasedQuantity > 0 ||
           reservation.consumedQuantity > 0
         ) {
           return {

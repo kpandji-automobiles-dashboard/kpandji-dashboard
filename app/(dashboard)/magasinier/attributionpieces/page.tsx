@@ -10,9 +10,24 @@ import {
 } from "@/components/ui/card";
 import { Wrench, Users, Car, ClipboardList } from "lucide-react";
 import AttributionEquipesClient from "./AttributionEquipesClient";
+import { getActiveRoleUser } from "@/lib/require-active-role";
+import { UserRole } from "@prisma/client";
+import { notFound } from "next/navigation";
+import { prisma } from "@/lib/prisma";
+import Link from "next/link";
 
 const page = async () => {
+  if (!(await getActiveRoleUser([UserRole.MAGASINIER]))) notFound();
   const result = await getMontagesWithExecutionStatus();
+  const teamsWithReservations = await prisma.equipe.findMany({
+    where: { chefUserId: { not: null }, ordreMontage: {
+      ordreMontageFlag: { not: "ANNULE" }, pieceReservations: { some: { status: "ACTIVE" } },
+    } },
+    select: { id: true, nomEquipe: true, ordreMontage: { select: {
+      id: true, NumeroChassis: { select: { chassisNumber: true } },
+    } } },
+    orderBy: { nomEquipe: "asc" },
+  });
 
   const montages = (result.success && result.data ? result.data : []) as Parameters<typeof AttributionEquipesClient>[0]["montages"];
 
@@ -44,6 +59,14 @@ const page = async () => {
           </div>
         </CardHeader>
       </Card>
+
+      <Card><CardHeader><CardTitle>Équipes avec des pièces réservées</CardTitle></CardHeader>
+        <CardContent className="space-y-2">
+          {!teamsWithReservations.length && <p>Aucune équipe avec réservation active.</p>}
+          {teamsWithReservations.map((team) => <Link key={team.id} href={`/magasinier/attributionpieces/${team.id}`} className="block rounded-lg border p-3 text-indigo-700 hover:bg-indigo-50">
+            {team.nomEquipe} · VIN {team.ordreMontage?.NumeroChassis.chassisNumber ?? "non renseigné"} · Choisir les lots
+          </Link>)}
+        </CardContent></Card>
 
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

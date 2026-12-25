@@ -6,6 +6,9 @@ import { Users, Package, ArrowLeft, Badge } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import AttributionPiecesDragDropClient from "./AttributionPiecesDragDropClient";
+import { getActiveRoleUser } from "@/lib/require-active-role";
+import { UserRole } from "@prisma/client";
+import { notFound } from "next/navigation";
 
 type EquipeType = {
   id: string;
@@ -82,6 +85,7 @@ type SparePartType = {
 };
 
 const page = async ({ params }: { params: Promise<{ id: string }> }) => {
+  if (!(await getActiveRoleUser([UserRole.MAGASINIER]))) notFound();
   const { id } = await params;
 
   // Fetch equipe
@@ -197,9 +201,18 @@ const page = async ({ params }: { params: Promise<{ id: string }> }) => {
   };
 
   // Fetch spare parts in storage with quantity > 0
+  const targetOrderId = equipeData.ordreMontageId ?? equipeData.Montage?.ordreMontageId;
+  const [orderMontage, activeReservations] = targetOrderId ? await Promise.all([
+    prisma.montage.findFirst({ where: { ordreMontageId: targetOrderId,
+      OrdreMontage: { ordreMontageFlag: { not: "ANNULE" } } }, select: { id: true } }),
+    prisma.pieceReservation.findMany({ where: { ordreMontageId: targetOrderId, status: "ACTIVE" }, select: { pieceReferenceId: true } }),
+  ]) : [null, []];
+  if (!orderMontage) notFound();
+  const referenceIds = activeReservations.map((reservation) => reservation.pieceReferenceId);
   const sparePartsData = await prisma.sparePart.findMany({
     where: {
       etapeSparePart: "RANGE",
+      pieceReferenceId: { in: referenceIds },
       quantity: {
         gt: 0,
       },
@@ -324,6 +337,7 @@ const page = async ({ params }: { params: Promise<{ id: string }> }) => {
           <AttributionPiecesDragDropClient
             equipe={equipe}
             spareParts={spareParts}
+            montageId={orderMontage?.id ?? null}
           />
         </CardContent>
       </Card>

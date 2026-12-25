@@ -25,7 +25,7 @@ async function loadOrders(ids?: string[], page = 1) {
         id: true, quantity: true, releasedQuantity: true, consumedQuantity: true, status: true,
         pieceReference: { select: { id: true, partCode: true, name: true } },
         allocations: { select: { id: true, quantity: true, returnedQuantity: true,
-          consumedQuantity: true, status: true } },
+          cancelledQuantity: true, consumedQuantity: true, status: true } },
         handoffs: { select: { id: true, status: true, quantity: true } },
       } },
     },

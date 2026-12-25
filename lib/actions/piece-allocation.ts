@@ -115,6 +115,7 @@ export async function allocateReservedPieces(input: Input): Promise<Result> {
               sparePartId: true,
               quantity: true,
               returnedQuantity: true,
+              cancelledQuantity: true,
               consumedQuantity: true,
             },
           }),
@@ -163,6 +164,7 @@ export async function allocateReservedPieces(input: Input): Promise<Result> {
               same.equipeId !== input.equipeId ||
               same.quantity !== requested.quantity ||
               same.returnedQuantity > 0 ||
+              same.cancelledQuantity > 0 ||
               same.consumedQuantity > 0
             ) {
               return {
@@ -181,6 +183,7 @@ export async function allocateReservedPieces(input: Input): Promise<Result> {
                   quantity: row.quantity,
                   consumedQuantity: row.consumedQuantity,
                   returnedQuantity: row.returnedQuantity,
+                  cancelledQuantity: row.cancelledQuantity,
                 }),
               0,
             );
@@ -201,6 +204,7 @@ export async function allocateReservedPieces(input: Input): Promise<Result> {
             _sum: {
               quantity: true,
               returnedQuantity: true,
+              cancelledQuantity: true,
               consumedQuantity: true,
             },
           });
@@ -208,6 +212,7 @@ export async function allocateReservedPieces(input: Input): Promise<Result> {
           const previousRemainingQuantity = getRemainingAllocatedQuantity({
             quantity: previous._sum.quantity ?? 0,
             returnedQuantity: previous._sum.returnedQuantity ?? 0,
+            cancelledQuantity: previous._sum.cancelledQuantity ?? 0,
             consumedQuantity: previous._sum.consumedQuantity ?? 0,
           });
           const added = newAllocations

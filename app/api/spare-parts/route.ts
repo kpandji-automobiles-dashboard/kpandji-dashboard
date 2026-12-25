@@ -12,20 +12,23 @@ export async function PATCH(request: NextRequest) {
     const body = await request.json();
     const { id, storageId } = body;
 
-    if (!id) {
+    if (typeof id !== 'string' || !id.trim() || typeof storageId !== 'string' || !storageId.trim()) {
       return NextResponse.json(
-        { error: 'Spare part ID is required' },
+        { error: 'Pièce ou emplacement invalide' },
         { status: 400 }
       );
     }
-
-    const sparePart = await prisma.sparePart.update({
-      where: { id },
-      data: {
-        storageId,
-        etapeSparePart: 'RANGE', // Update etapeSparePart to RANGE when assigning to storage
-      },
+    const storage = await prisma.storage.findUnique({ where: { id: storageId }, select: { id: true } });
+    if (!storage) return NextResponse.json({ error: 'Emplacement introuvable' }, { status: 404 });
+    const changed = await prisma.sparePart.updateMany({
+      where: { id, etapeSparePart: 'VERIFIER', storageId: null,
+        statusVerification: { in: ['RETROUVE', 'MODIFIE'] },
+        pieceReservationAllocations: { none: { status: 'ACTIVE' } } },
+      data: { storageId, etapeSparePart: 'RANGE', updatedAt: new Date() },
     });
+    if (changed.count !== 1)
+      return NextResponse.json({ error: 'Pièce absente ou étape de rangement invalide' }, { status: 409 });
+    const sparePart = await prisma.sparePart.findUnique({ where: { id } });
 
     revalidatePath('/magasinier/stockage');
     revalidatePath('/magasinier/verification');

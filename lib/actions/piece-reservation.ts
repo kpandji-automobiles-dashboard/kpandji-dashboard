@@ -89,6 +89,13 @@ export async function reservePiecesForOrder(orderId: string): Promise<Result> {
               tx.pieceReservation.findMany({
                 where: { pieceReferenceId: { in: ids } },
                 select: {
+                  id: true,
+                  handoffs: {
+                    select: { id: true }, take: 1,
+                  },
+                  allocations: { select: { id: true }, take: 1 },
+                  releaseRequests: { where: { status: "PENDING" }, select: { quantity: true } },
+                  consumptionDeclarations: { where: { status: "PENDING" }, select: { quantity: true } },
                   ordreMontageId: true,
                   pieceReferenceId: true,
                   quantity: true,
@@ -98,21 +105,21 @@ export async function reservePiecesForOrder(orderId: string): Promise<Result> {
                 },
               }),
             ]);
-            if (
-              reservations.some(
-                (row) =>
-                  row.ordreMontageId === orderId &&
-                  (row.status !== PieceReservationStatus.ACTIVE ||
-                    row.releasedQuantity > 0 ||
-                    row.consumedQuantity > 0),
-              )
-            ) {
+            const ownReservations = reservations.filter((row) => row.ordreMontageId === orderId);
+            if (ownReservations.some((row) => {
+              const isUntouchedActiveReservation = row.status === PieceReservationStatus.ACTIVE &&
+                row.releasedQuantity === 0 && row.consumedQuantity === 0;
+              const isFullyReleasedWithoutHandoff = row.status === PieceReservationStatus.RELEASED &&
+                row.releasedQuantity === row.quantity && row.consumedQuantity === 0 && row.handoffs.length === 0;
+              return !isUntouchedActiveReservation && !isFullyReleasedWithoutHandoff;
+            })) {
               return {
                 success: false,
-                error:
-                  "Une réservation déjà régularisée, totalement ou partiellement, existe pour cet ordre ; vérification manuelle nécessaire.",
+                error: "Une réservation déjà remise ou partiellement régularisée empêche une nouvelle réservation.",
               };
             }
+            if (ids.some((id) => ownReservations.filter((row) => row.pieceReferenceId === id && row.status === PieceReservationStatus.ACTIVE).length > 1))
+              return { success: false, error: "Réservations actives en double ; vérification nécessaire." };
             if (stocks.some((row) => !row.pieceReferenceId)) {
               return { success: false, error: "Stock de pièces incohérent." };
             }
@@ -148,26 +155,34 @@ export async function reservePiecesForOrder(orderId: string): Promise<Result> {
                     error: "Données de stock ou de liste invalides.",
                   };
             }
+            if (decision.changes.some((change) => !change.alreadyReserved &&
+              ownReservations.some((row) => row.pieceReferenceId === change.pieceReferenceId &&
+                row.status === PieceReservationStatus.ACTIVE && (row.handoffs.length > 0 || row.allocations.length > 0))))
+              return { success: false, error: "Une réservation remise ou allouée ne peut plus être augmentée." };
             for (const change of decision.changes) {
               if (change.alreadyReserved) continue;
-              await tx.pieceReservation.upsert({
-                where: {
-                  ordreMontageId_pieceReferenceId: {
-                    ordreMontageId: orderId,
-                    pieceReferenceId: change.pieceReferenceId,
-                  },
-                },
-                create: {
+              const active = ownReservations.find((row) => row.pieceReferenceId === change.pieceReferenceId && row.status === PieceReservationStatus.ACTIVE);
+              if (!active) {
+                await tx.pieceReservation.create({ data: {
                   ordreMontageId: orderId,
                   pieceReferenceId: change.pieceReferenceId,
                   quantity: change.quantity,
                   createdById: actor.id,
-                },
-                update: {
-                  quantity: change.quantity,
-                  status: PieceReservationStatus.ACTIVE,
-                },
-              });
+                } });
+              } else {
+                const engaged = active.releaseRequests.reduce((n, row) => n + row.quantity, 0) +
+                  active.consumptionDeclarations.reduce((n, row) => n + row.quantity, 0);
+                if (!Number.isSafeInteger(engaged) || engaged < 0 ||
+                  change.quantity - active.releasedQuantity - active.consumedQuantity < engaged)
+                  throw new Error("Quantité engagée par des opérations en attente.");
+                const changed = await tx.pieceReservation.updateMany({
+                  where: { id: active.id, status: PieceReservationStatus.ACTIVE,
+                    quantity: active.quantity, releasedQuantity: 0, consumedQuantity: 0,
+                    handoffs: { none: {} }, allocations: { none: {} } },
+                  data: { quantity: change.quantity },
+                });
+                if (changed.count !== 1) throw new Error("Réservation modifiée simultanément.");
+              }
             }
             return {
               success: true,

@@ -25,6 +25,7 @@ export default async function ReceptionsPage() {
         equipe: { select: { nomEquipe: true } },
         reservation: {
           select: {
+            ordreMontageId: true,
             pieceReference: { select: { partCode: true, name: true } },
             ordreMontage: {
               select: { NumeroChassis: { select: { chassisNumber: true } } },
@@ -44,6 +45,7 @@ export default async function ReceptionsPage() {
           code: row.reservation.pieceReference.partCode,
           name: row.reservation.pieceReference.name,
           chassis: row.reservation.ordreMontage.NumeroChassis.chassisNumber,
+          orderId: row.reservation.ordreMontageId,
         }))}
       />
     );

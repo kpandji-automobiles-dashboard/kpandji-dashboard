@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -88,12 +89,16 @@ type DraggedSparePart = {
 type Props = {
   equipe: EquipeType;
   spareParts: SparePartType[];
+  montageId: string | null;
 };
 
-const AttributionPiecesDragDropClient = ({ equipe, spareParts }: Props) => {
+const AttributionPiecesDragDropClient = ({ equipe, spareParts, montageId }: Props) => {
+  const router = useRouter();
   const [workPieces, setWorkPieces] = useState<DraggedSparePart[]>([]);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [searchTerm, setSearchTerm] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [message, setMessage] = useState("");
 
   // Filter spare parts based on search
   const filteredSpareParts = spareParts.filter(
@@ -173,11 +178,10 @@ const AttributionPiecesDragDropClient = ({ equipe, spareParts }: Props) => {
   };
 
   const handleSave = async () => {
-    if (workPieces.length === 0) return;
+    if (workPieces.length === 0 || isSubmitting) return;
 
-    const montageId = equipe.montage?.id;
     if (!montageId) {
-      alert("Aucun montage associé à cette équipe");
+      setMessage("Aucun montage associé à cette équipe.");
       return;
     }
 
@@ -186,19 +190,16 @@ const AttributionPiecesDragDropClient = ({ equipe, spareParts }: Props) => {
       quantity: wp.quantity,
     }));
 
-    const result = await saveSparePartAttribution({
-      equipeId: equipe.id,
-      montageId,
-      spareParts: sparePartsData,
-    });
-
-    if (result.success) {
-      alert("Attribution enregistrée avec succès!");
-      setWorkPieces([]);
-      setQuantities({});
-    } else {
-      alert("Erreur lors de l'enregistrement: " + result.error);
-    }
+    setIsSubmitting(true); setMessage("");
+    try {
+      const result = await saveSparePartAttribution({ equipeId: equipe.id, montageId, spareParts: sparePartsData });
+      if (result.success) {
+        setMessage("Attribution enregistrée.");
+        setWorkPieces([]); setQuantities({});
+        router.refresh();
+      } else setMessage(result.error ?? "Attribution impossible.");
+    } catch { setMessage("Attribution impossible."); }
+    finally { setIsSubmitting(false); }
   };
 
   const totalQuantity = workPieces.reduce((sum, wp) => sum + wp.quantity, 0);
@@ -210,7 +211,7 @@ const AttributionPiecesDragDropClient = ({ equipe, spareParts }: Props) => {
         <div className="flex items-center justify-between">
           <h3 className="font-semibold text-lg flex items-center gap-2">
             <Package className="h-5 w-5 text-amber-600" />
-            Pièces Disponibles
+            Lots correspondant aux références réservées
           </h3>
           <span className="text-sm text-gray-500">
             {filteredSpareParts.length} pièces
@@ -231,7 +232,7 @@ const AttributionPiecesDragDropClient = ({ equipe, spareParts }: Props) => {
         >
           {filteredSpareParts.length === 0 ? (
             <p className="text-center text-gray-500 py-8">
-              Aucune pièce disponible
+              Aucun lot correspondant aux références réservées
             </p>
           ) : (
             filteredSpareParts.map((sparePart) => (
@@ -257,7 +258,7 @@ const AttributionPiecesDragDropClient = ({ equipe, spareParts }: Props) => {
                   </div>
                 </div>
                 <Badge variant="outline" className="bg-green-50 text-green-700">
-                  Qté: {sparePart.quantity}
+                  Quantité comptable du lot : {sparePart.quantity}
                 </Badge>
               </div>
             ))
@@ -358,9 +359,10 @@ const AttributionPiecesDragDropClient = ({ equipe, spareParts }: Props) => {
         </Card>
 
         {/* Save Button */}
+        {message && <p role="status" className="rounded-lg border bg-white p-3 text-sm">{message}</p>}
         <Button
           onClick={handleSave}
-          disabled={workPieces.length === 0}
+          disabled={workPieces.length === 0 || isSubmitting}
           className="w-full bg-gradient-to-r from-green-500 to-emerald-500 hover:from-green-600 hover:to-emerald-600 text-white font-semibold"
         >
           <Save className="h-4 w-4 mr-2" />

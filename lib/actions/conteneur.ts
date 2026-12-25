@@ -1318,17 +1318,26 @@ export async function updateConteneur(
     dateArriveProbable?: Date;
   },
 ) {
+  if (!(await getActiveRoleUser([UserRole.MANAGER])))
+    return { success: false, error: "Accès réservé au manager actif." };
   try {
-    const conteneur = await prisma.conteneur.update({
-      where: { id },
-      data,
-    });
+    if (data.etapeConteneur && data.etapeConteneur !== "CHARGE")
+      return { success: false, error: "Transition interdite." };
+    if (data.etapeConteneur) {
+      const changed = await prisma.conteneur.updateMany({
+        where: { id, etapeConteneur: "EN_ATTENTE" }, data,
+      });
+      if (changed.count !== 1)
+        return { success: false, error: "Transition du conteneur refusée." };
+    } else {
+      await prisma.conteneur.update({ where: { id }, data });
+    }
 
     revalidatePath("/manager/ajouter-conteneur");
     revalidatePath("/manager/liste-conteneurs");
     revalidatePath("/manager/listeConteneurs");
     revalidatePath(`/manager/renseigner-conteneur/${id}`);
-    return { success: true, data: conteneur };
+    return { success: true, data: await prisma.conteneur.findUnique({ where: { id } }) };
   } catch (error) {
     console.error("Error updating conteneur:", error);
     return { success: false, error: "Failed to update conteneur" };
@@ -1352,22 +1361,20 @@ export async function deleteConteneur(id: string) {
 export async function updateConteneurToTransiteNonRenseigne(
   conteneurId: string,
 ) {
+  if (!(await getActiveRoleUser([UserRole.MANAGER])))
+    return { success: false, error: "Accès réservé au manager actif." };
   try {
-    // Update conteneur status to TRANSITE_NON_RENSEIGNE
-    await prisma.conteneur.update({
-      where: { id: conteneurId },
-      data: {
-        etapeConteneur: EtapeConteneur.TRANSITE_NON_RENSEIGNE,
-      },
-    });
-
-    // Update all commandes in this conteneur to TRANSITE_NON_RENSEIGNE
-    await prisma.commande.updateMany({
-      where: { conteneurId: conteneurId },
-      data: {
-        etapeCommande: EtapeCommande.TRANSITE_NON_RENSEIGNE,
-      },
-    });
+    await prisma.$transaction(async (tx) => {
+      const changed = await tx.conteneur.updateMany({
+        where: { id: conteneurId, etapeConteneur: { in: ["CHARGE", "TRANSITE"] } },
+        data: { etapeConteneur: EtapeConteneur.TRANSITE_NON_RENSEIGNE },
+      });
+      if (changed.count !== 1) throw new Error("Transition du conteneur refusée.");
+      await tx.commande.updateMany({
+        where: { conteneurId, etapeCommande: { in: ["CHARGE", "TRANSITE"] } },
+        data: { etapeCommande: EtapeCommande.TRANSITE_NON_RENSEIGNE },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     revalidatePath("/manager/listeConteneurs");
     return { success: true };
@@ -1380,22 +1387,20 @@ export async function updateConteneurToTransiteNonRenseigne(
 export async function updateConteneurToTransiteDejaRenseigne(
   conteneurId: string,
 ) {
+  if (!(await getActiveRoleUser([UserRole.MAGASINIER])))
+    return { success: false, error: "Accès réservé au magasinier actif." };
   try {
-    // Update conteneur status to TRANSITE_DEJA_RENSEIGNE
-    await prisma.conteneur.update({
-      where: { id: conteneurId },
-      data: {
-        etapeConteneur: EtapeConteneur.TRANSITE_DEJA_RENSEIGNE,
-      },
-    });
-
-    // Update all commandes in this conteneur to TRANSITE_DEJA_RENSEIGNE
-    await prisma.commande.updateMany({
-      where: { conteneurId: conteneurId },
-      data: {
-        etapeCommande: EtapeCommande.TRANSITE_DEJA_RENSEIGNE,
-      },
-    });
+    await prisma.$transaction(async (tx) => {
+      const changed = await tx.conteneur.updateMany({
+        where: { id: conteneurId, etapeConteneur: "TRANSITE_NON_RENSEIGNE" },
+        data: { etapeConteneur: EtapeConteneur.TRANSITE_DEJA_RENSEIGNE },
+      });
+      if (changed.count !== 1) throw new Error("Transition du conteneur refusée.");
+      await tx.commande.updateMany({
+        where: { conteneurId, etapeCommande: "TRANSITE_NON_RENSEIGNE" },
+        data: { etapeCommande: EtapeCommande.TRANSITE_DEJA_RENSEIGNE },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     revalidatePath("/manager/listeConteneurs");
     revalidatePath("/magasinier/Conteneurs-renseigner");
@@ -1675,13 +1680,21 @@ export async function getConteneursRenseignes() {
 }
 
 export async function markConteneurAsArrive(conteneurId: string) {
+  if (!(await getActiveRoleUser([UserRole.MANAGER])))
+    return { success: false, error: "Accès réservé au manager actif." };
   try {
+    await prisma.$transaction(async (tx) => {
+    const changed = await tx.conteneur.updateMany({ where: { id: conteneurId,
+      etapeConteneur: { in: ["TRANSITE", "TRANSITE_NON_RENSEIGNE", "TRANSITE_DEJA_RENSEIGNE", "RENSEIGNE"] } },
+      data: { etapeConteneur: "ARRIVE" } });
+    if (changed.count !== 1) throw new Error("Transition du conteneur refusée.");
     // Update all spare parts in subcases of this conteneur
-    await prisma.sparePart.updateMany({
+    await tx.sparePart.updateMany({
       where: {
         Subcase: {
           conteneurId: conteneurId,
         },
+        etapeSparePart: { in: ["TRANSITE", "TRANSITE_NON_RENSEIGNE", "TRANSITE_DEJA_RENSEIGNE", "RENSEIGNE"] },
       },
       data: {
         etapeSparePart: "ARRIVE",
@@ -1689,22 +1702,17 @@ export async function markConteneurAsArrive(conteneurId: string) {
     });
 
     // Update conteneur status to ARRIVE
-    await prisma.conteneur.update({
-      where: { id: conteneurId },
-      data: {
-        etapeConteneur: "ARRIVE",
-      },
-    });
-
     // Update all commandes in this conteneur to ARRIVE
-    await prisma.commande.updateMany({
+    await tx.commande.updateMany({
       where: {
         conteneurId: conteneurId,
+        etapeCommande: { in: ["TRANSITE", "TRANSITE_NON_RENSEIGNE", "TRANSITE_DEJA_RENSEIGNE", "RENSEIGNEE"] },
       },
       data: {
         etapeCommande: "ARRIVE",
       },
     });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     revalidatePath("/manager/commandes-transites-renseignees");
     revalidatePath("/manager/conteneur-transit");
@@ -2009,9 +2017,15 @@ export async function getConteneursArrivesWithAllArriveStatuses() {
 }
 
 export async function orderDepotageForConteneur(conteneurId: string) {
+  if (!(await getActiveRoleUser([UserRole.MANAGER])))
+    return { success: false, error: "Accès réservé au manager actif." };
   try {
+    await prisma.$transaction(async (tx) => {
+    const container = await tx.conteneur.updateMany({ where: { id: conteneurId, etapeConteneur: "ARRIVE" },
+      data: { etapeConteneur: "DEPOTAGE_EN_COURS" } });
+    if (container.count !== 1) throw new Error("Conteneur absent ou non arrivé.");
     // Update all spare parts in subcases of this conteneur from ARRIVE to DEPOTAGE_EN_COURS
-    await prisma.sparePart.updateMany({
+    await tx.sparePart.updateMany({
       where: {
         Subcase: {
           conteneurId: conteneurId,
@@ -2024,7 +2038,7 @@ export async function orderDepotageForConteneur(conteneurId: string) {
     });
 
     // Update all spare parts in commandes of this conteneur from ARRIVE to DEPOTAGE_EN_COURS
-    await prisma.sparePart.updateMany({
+    await tx.sparePart.updateMany({
       where: {
         Commande: {
           conteneurId: conteneurId,
@@ -2038,38 +2052,8 @@ export async function orderDepotageForConteneur(conteneurId: string) {
     });
 
     // Update conteneur from ARRIVE to DEPOTAGE_EN_COURS
-    const conteneurUpdateResult = await prisma.conteneur.updateMany({
-      where: {
-        id: conteneurId,
-        etapeConteneur: "ARRIVE",
-      },
-      data: {
-        etapeConteneur: "DEPOTAGE_EN_COURS",
-      },
-    });
-
-    // Check if conteneur was updated (if not, it might not be in ARRIVE status)
-    if (conteneurUpdateResult.count === 0) {
-      // Verify conteneur exists
-      const conteneur = await prisma.conteneur.findUnique({
-        where: { id: conteneurId },
-        select: { id: true, etapeConteneur: true },
-      });
-
-      if (!conteneur) {
-        return { success: false, error: "Conteneur introuvable" };
-      }
-
-      if (conteneur.etapeConteneur !== "ARRIVE") {
-        return {
-          success: false,
-          error: `Le conteneur n'est pas en statut ARRIVE (statut actuel: ${conteneur.etapeConteneur})`,
-        };
-      }
-    }
-
     // Update all commandes with ARRIVE status to DEPOTAGE_EN_COURS
-    await prisma.commande.updateMany({
+    await tx.commande.updateMany({
       where: {
         conteneurId: conteneurId,
         etapeCommande: "ARRIVE",
@@ -2078,6 +2062,7 @@ export async function orderDepotageForConteneur(conteneurId: string) {
         etapeCommande: "DEPOTAGE_EN_COURS",
       },
     });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     revalidatePath("/manager/conteneur-arrives");
     return { success: true, message: "Dépotage ordonné avec succès" };
@@ -2404,21 +2389,23 @@ export async function getConteneursDepotageEnCours() {
 }
 
 export async function markConteneurAsDecharge(conteneurId: string) {
+  if (!(await getActiveRoleUser([UserRole.MAGASINIER])))
+    return { success: false, error: "Accès réservé au magasinier actif." };
   try {
-    await prisma.sparePart.updateMany({
-      where: { Subcase: { conteneurId } },
+    await prisma.$transaction(async (tx) => {
+    const container = await tx.conteneur.updateMany({ where: { id: conteneurId,
+      etapeConteneur: "DEPOTAGE_EN_COURS" }, data: { updatedAt: new Date() } });
+    if (container.count !== 1) throw new Error("Conteneur non disponible pour le déchargement.");
+    await tx.sparePart.updateMany({
+      where: { Subcase: { conteneurId }, etapeSparePart: "DEPOTAGE_EN_COURS" },
       data: { etapeSparePart: "DECHARGE" },
     });
 
-    await prisma.conteneur.update({
-      where: { id: conteneurId },
-      data: { etapeConteneur: EtapeConteneur.DEPOTAGE_EN_COURS },
-    });
-
-    await prisma.commande.updateMany({
-      where: { conteneurId },
+    await tx.commande.updateMany({
+      where: { conteneurId, etapeCommande: "DEPOTAGE_EN_COURS" },
       data: { etapeCommande: "DECHARGE" },
     });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     revalidatePath("/manager/commandes-arrivees");
     return { success: true };
@@ -2550,9 +2537,9 @@ export async function markConteneurAsVerifie(conteneurId: string) {
     await prisma.$transaction(async (tx) => {
     const conteneur = await tx.conteneur.findUnique({
       where: { id: conteneurId },
-      select: { isVerified: true },
+      select: { isVerified: true, etapeConteneur: true },
     });
-    if (!conteneur || conteneur.isVerified) {
+    if (!conteneur || conteneur.isVerified || conteneur.etapeConteneur !== "DEPOTAGE_EN_COURS") {
       throw new Error("Conteneur introuvable ou déjà vérifié.");
     }
     // Create VerificationConteneur first
@@ -2577,7 +2564,7 @@ export async function markConteneurAsVerifie(conteneurId: string) {
 
     // Update all spare parts from subcases
     await tx.sparePart.updateMany({
-      where: { Subcase: { conteneurId } },
+      where: { Subcase: { conteneurId }, etapeSparePart: { in: ["DECHARGE", "DEPOTAGE_EN_COURS"] } },
       data: {
         etapeSparePart: "VERIFIER",
         verificationConteneurId: verificationConteneur.id,
@@ -2586,7 +2573,7 @@ export async function markConteneurAsVerifie(conteneurId: string) {
 
     // Update all spare parts from commandes
     await tx.sparePart.updateMany({
-      where: { Commande: { conteneurId } },
+      where: { Commande: { conteneurId }, etapeSparePart: { in: ["DECHARGE", "DEPOTAGE_EN_COURS"] } },
       data: {
         etapeSparePart: "VERIFIER",
         verificationConteneurId: verificationConteneur.id,
@@ -2594,17 +2581,18 @@ export async function markConteneurAsVerifie(conteneurId: string) {
     });
 
     // Update conteneur
-    await tx.conteneur.update({
-      where: { id: conteneurId },
+    const changed = await tx.conteneur.updateMany({
+      where: { id: conteneurId, isVerified: false, etapeConteneur: "DEPOTAGE_EN_COURS" },
       data: {
         etapeConteneur: "VERIFIER",
         isVerified: true,
       },
     });
+    if (changed.count !== 1) throw new Error("Conteneur vérifié simultanément.");
 
     // Update all commandes in the conteneur
     await tx.commande.updateMany({
-      where: { conteneurId },
+      where: { conteneurId, etapeCommande: { in: ["DECHARGE", "DEPOTAGE_EN_COURS"] } },
       data: { etapeCommande: "VERIFIER" },
     });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
@@ -3142,13 +3130,21 @@ export async function getConteneursTransite() {
 }
 
 export async function markConteneurAsRenseigne(conteneurId: string) {
+  if (!(await getActiveRoleUser([UserRole.MAGASINIER])))
+    return { success: false, error: "Accès réservé au magasinier actif." };
   try {
+    await prisma.$transaction(async (tx) => {
+    const container = await tx.conteneur.updateMany({ where: { id: conteneurId,
+      etapeConteneur: { in: ["EN_ATTENTE", "CHARGE", "TRANSITE", "TRANSITE_NON_RENSEIGNE", "TRANSITE_DEJA_RENSEIGNE"] } },
+      data: { etapeConteneur: "RENSEIGNE" } });
+    if (container.count !== 1) throw new Error("Transition du conteneur refusée.");
     // Update all spare parts in subcases of this conteneur
-    await prisma.sparePart.updateMany({
+    await tx.sparePart.updateMany({
       where: {
         Subcase: {
           conteneurId: conteneurId,
         },
+        etapeSparePart: { in: ["TRANSITE", "TRANSITE_NON_RENSEIGNE", "TRANSITE_DEJA_RENSEIGNE"] },
       },
       data: {
         etapeSparePart: "RENSEIGNE",
@@ -3156,22 +3152,17 @@ export async function markConteneurAsRenseigne(conteneurId: string) {
     });
 
     // Update conteneur status to RENSEIGNE
-    await prisma.conteneur.update({
-      where: { id: conteneurId },
-      data: {
-        etapeConteneur: "RENSEIGNE",
-      },
-    });
-
     // Update all commandes in this conteneur to RENSEIGNEE
-    await prisma.commande.updateMany({
+    await tx.commande.updateMany({
       where: {
         conteneurId: conteneurId,
+        etapeCommande: { in: ["TRANSITE", "TRANSITE_NON_RENSEIGNE", "TRANSITE_DEJA_RENSEIGNE", "CHARGE"] },
       },
       data: {
         etapeCommande: "RENSEIGNEE",
       },
     });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     revalidatePath("/magasinier/renseigner-commande");
     return { success: true };

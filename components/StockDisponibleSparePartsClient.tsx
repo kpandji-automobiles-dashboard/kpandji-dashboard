@@ -123,7 +123,7 @@ const StockDisponibleSparePartsClient = ({ spareParts }: StockDisponibleSparePar
                 </div>
                 <div>
                   <h1 className="text-4xl font-bold bg-gradient-to-r from-gray-900 to-gray-700 bg-clip-text text-transparent">
-                    Stock Disponible
+                    Inventaire physique des pièces rangées
                   </h1>
                   <p className="text-gray-600 mt-2 text-lg">Gestion des pièces de rechange en stock</p>
                 </div>
@@ -135,7 +135,7 @@ const StockDisponibleSparePartsClient = ({ spareParts }: StockDisponibleSparePar
                 </div>
                 <div className="text-center">
                   <div className="text-2xl font-bold text-blue-600">{statistics.totalQuantity}</div>
-                  <div className="text-sm text-gray-500">Quantité totale</div>
+                  <div className="text-sm text-gray-500">Quantité comptable des lots affichés</div>
                 </div>
                 <div className="text-center">
                   <div className="text-2xl font-bold text-indigo-600">{statistics.uniqueModels}</div>
@@ -166,7 +166,7 @@ const StockDisponibleSparePartsClient = ({ spareParts }: StockDisponibleSparePar
             <CardContent className="p-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm font-medium text-gray-600">Quantité Totale</p>
+                  <p className="text-sm font-medium text-gray-600">Quantité comptable des lots affichés</p>
                   <p className="text-3xl font-bold text-blue-600">{statistics.totalQuantity}</p>
                 </div>
                 <div className="p-3 bg-blue-100 rounded-xl">
@@ -317,7 +317,7 @@ const StockDisponibleSparePartsClient = ({ spareParts }: StockDisponibleSparePar
                                 <Wrench className="h-5 w-5 text-blue-600" />
                               </div>
                               <Badge className="bg-gradient-to-r from-emerald-500 to-green-500 text-white font-bold px-3 py-1">
-                                Qté: {part.quantity}
+                                Qté comptable: {part.quantity}
                               </Badge>
                             </div>
                             
@@ -386,7 +386,7 @@ const StockDisponibleSparePartsClient = ({ spareParts }: StockDisponibleSparePar
                           </div>
                           <div className="flex items-center space-x-3">
                             <Badge className="bg-gradient-to-r from-emerald-500 to-green-500 text-white font-bold">
-                              Qté: {part.quantity}
+                              Qté comptable: {part.quantity}
                             </Badge>
                             {part.voiture && (
                               <div className="text-sm text-gray-600">

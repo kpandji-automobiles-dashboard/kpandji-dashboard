@@ -5,7 +5,8 @@ export type ReservationQuantities = {
 };
 
 export type AllocationQuantities = {
-    quantity: number;
+  quantity: number;
+  cancelledQuantity: number;
   returnedQuantity: number;
   consumedQuantity: number;
 }
@@ -23,7 +24,7 @@ export  function getRemainingAllocatedQuantity(
   allocation: AllocationQuantities,
 ): number {
   const currentAllocatedQuantity =
-    allocation.quantity - (allocation.returnedQuantity + allocation.consumedQuantity);
+    allocation.quantity - (allocation.cancelledQuantity + allocation.returnedQuantity + allocation.consumedQuantity);
 
   return currentAllocatedQuantity;
 }

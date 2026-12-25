@@ -12,8 +12,8 @@ export default async function RemisesPage() {
   const actor = await prisma.user.findUnique({ where: { clerkId: userId }, select: { role: true, isActive: true } });
   if (!actor?.isActive || actor.role !== UserRole.MAGASINIER) notFound();
   try {
-    const [rows, orders] = await Promise.all([prisma.pieceReservation.findMany({
-      where: { status: "ACTIVE" },
+    const rows = await prisma.pieceReservation.findMany({
+      where: { status: "ACTIVE", ordreMontage: { ordreMontageFlag: { not: "ANNULE" } } },
       select: {
         id: true, quantity: true,
         pieceReference: { select: { partCode: true, name: true } },
@@ -22,15 +22,14 @@ export default async function RemisesPage() {
           equipesAffectees: { where: { chefUserId: { not: null } }, select: { id: true, nomEquipe: true } },
         } },
         handoffs: { select: { id: true, status: true, equipeId: true } },
+        allocations: { where: { status: "ACTIVE" }, select: { id: true }, take: 1 },
       },
       orderBy: { createdAt: "desc" },
-    }), prisma.ordreMontage.findMany({
-      where: { ordreMontageFlag: { in: ["CREER", "VALIDE"] }, partListVersionId: { not: null } },
-      select: { id: true, NumeroChassis: { select: { chassisNumber: true } }, partListVersion: { select: { version: true } } },
-    })]);
-    return <RemisesClient orders={orders.map((order) => ({ id: order.id, chassis: order.NumeroChassis.chassisNumber, version: order.partListVersion?.version ?? null }))} rows={rows.map((row) => ({
+    });
+    return <RemisesClient rows={rows.map((row) => ({
       id: row.id, quantity: row.quantity, code: row.pieceReference.partCode, name: row.pieceReference.name,
       chassis: row.ordreMontage.NumeroChassis.chassisNumber, teams: row.ordreMontage.equipesAffectees,
+      hasAllocations: row.allocations.length > 0,
       handoff: row.handoffs[0] ?? null,
     }))} />;
   } catch (error) {

@@ -92,6 +92,13 @@ model User {
   partDecided                        ModelPartListProposal[]             @relation("PartListProposalReviewer")
   transmittedOrdresMontage           OrdreMontage[]                      @relation("OrdreMontageTransmitter")
   cancelledOrdresMontage             OrdreMontage[]                      @relation("OrdreMontageCanceller")
+  requestedPieceReleases             PieceReleaseRequest[]              @relation("PieceReleaseRequester")
+  executedPieceReleases              PieceReleaseRequest[]              @relation("PieceReleaseExecutor")
+  cancelledPieceReleases             PieceReleaseRequest[]              @relation("PieceReleaseCanceller")
+  declaredPieceConsumptions          PieceConsumptionDeclaration[]      @relation("PieceConsumptionDeclarer")
+  validatedPieceConsumptions         PieceConsumptionDeclaration[]      @relation("PieceConsumptionValidator")
+  cancelledPieceConsumptions         PieceConsumptionDeclaration[]      @relation("PieceConsumptionCanceller")
+  pieceReservationMovements          PieceReservationMovement[]         @relation("PieceMovementActor")
 }
 
 model Message {
@@ -1409,8 +1416,10 @@ model PieceReservation {
   allocations      PieceReservationAllocation[]
   releasedQuantity Int                          @default(0)
   consumedQuantity Int                          @default(0)
-
-  @@unique([ordreMontageId, pieceReferenceId])
+  releaseRequests  PieceReleaseRequest[]
+  consumptionDeclarations PieceConsumptionDeclaration[]
+  movements        PieceReservationMovement[]
+  @@index([ordreMontageId, pieceReferenceId])
   @@index([pieceReferenceId, status])
 }
 
@@ -1459,10 +1468,109 @@ model PieceReservationAllocation {
   status           PieceReservationAllocationStatus @default(ACTIVE)
   createdAt        DateTime                         @default(now())
   returnedQuantity Int                              @default(0)
+  cancelledQuantity Int                             @default(0)
   consumedQuantity Int                              @default(0)
+  consumptionLines PieceConsumptionDeclarationLine[]
+  movementLines PieceReservationMovementAllocation[]
 
-  @@unique([reservationId, sparePartId])
   @@index([sparePartId])
+}
+
+enum PieceReleaseRequestStatus {
+  PENDING
+  EXECUTED
+  CANCELLED
+}
+
+model PieceReleaseRequest {
+  id String @id @default(uuid())
+  reservationId String
+  reservation PieceReservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  quantity Int
+  reason String
+  requestedById String
+  requestedBy User @relation("PieceReleaseRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  requestedAt DateTime @default(now())
+  status PieceReleaseRequestStatus @default(PENDING)
+  executedById String?
+  executedBy User? @relation("PieceReleaseExecutor", fields: [executedById], references: [id], onDelete: Restrict)
+  executedAt DateTime?
+  cancelledById String?
+  cancelledBy User? @relation("PieceReleaseCanceller", fields: [cancelledById], references: [id], onDelete: Restrict)
+  cancelledAt DateTime?
+  cancellationReason String?
+  movement PieceReservationMovement? @relation("ReleaseRequestMovement")
+  @@index([reservationId, status])
+}
+
+enum PieceConsumptionDeclarationStatus {
+  PENDING
+  VALIDATED
+  CANCELLED
+}
+
+model PieceConsumptionDeclaration {
+  id String @id @default(uuid())
+  reservationId String
+  reservation PieceReservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  quantity Int
+  declaredById String
+  declaredBy User @relation("PieceConsumptionDeclarer", fields: [declaredById], references: [id], onDelete: Restrict)
+  declaredAt DateTime @default(now())
+  status PieceConsumptionDeclarationStatus @default(PENDING)
+  validatedById String?
+  validatedBy User? @relation("PieceConsumptionValidator", fields: [validatedById], references: [id], onDelete: Restrict)
+  validatedAt DateTime?
+  cancelledById String?
+  cancelledBy User? @relation("PieceConsumptionCanceller", fields: [cancelledById], references: [id], onDelete: Restrict)
+  cancelledAt DateTime?
+  cancellationReason String?
+  lines PieceConsumptionDeclarationLine[]
+  movement PieceReservationMovement? @relation("ConsumptionDeclarationMovement")
+  @@index([reservationId, status])
+}
+
+model PieceConsumptionDeclarationLine {
+  id String @id @default(uuid())
+  declarationId String
+  declaration PieceConsumptionDeclaration @relation(fields: [declarationId], references: [id], onDelete: Restrict)
+  allocationId String
+  allocation PieceReservationAllocation @relation(fields: [allocationId], references: [id], onDelete: Restrict)
+  quantity Int
+  @@unique([declarationId, allocationId])
+}
+
+enum PieceReservationMovementType {
+  RELEASE
+  CONSUME
+}
+
+model PieceReservationMovement {
+  id String @id @default(uuid())
+  reservationId String
+  reservation PieceReservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  type PieceReservationMovementType
+  quantity Int
+  actorId String
+  actor User @relation("PieceMovementActor", fields: [actorId], references: [id], onDelete: Restrict)
+  occurredAt DateTime @default(now())
+  reason String?
+  releaseRequestId String? @unique
+  releaseRequest PieceReleaseRequest? @relation("ReleaseRequestMovement", fields: [releaseRequestId], references: [id], onDelete: Restrict)
+  consumptionDeclarationId String? @unique
+  consumptionDeclaration PieceConsumptionDeclaration? @relation("ConsumptionDeclarationMovement", fields: [consumptionDeclarationId], references: [id], onDelete: Restrict)
+  allocations PieceReservationMovementAllocation[]
+  @@index([reservationId, occurredAt])
+}
+
+model PieceReservationMovementAllocation {
+  id String @id @default(uuid())
+  movementId String
+  movement PieceReservationMovement @relation(fields: [movementId], references: [id], onDelete: Restrict)
+  allocationId String
+  allocation PieceReservationAllocation @relation(fields: [allocationId], references: [id], onDelete: Restrict)
+  quantity Int
+  @@unique([movementId, allocationId])
 }
 
 model StockDisponible {
